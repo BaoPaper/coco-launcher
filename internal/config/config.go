@@ -33,6 +33,7 @@ type Game struct {
 	ProtonPath      string        `json:"proton_path"`
 	PrefixPath      string        `json:"prefix_path"`
 	UseSteam        bool          `json:"use_steam"`
+	MangoHud        bool          `json:"mangohud,omitempty"`
 	Sandbox         SandboxConfig `json:"sandbox"`
 	PlayTimeSeconds int64         `json:"play_time_seconds,omitempty"`
 	LastPlayedAt    time.Time     `json:"last_played_at,omitempty"`
@@ -51,25 +52,39 @@ type Store struct {
 	Dir string
 }
 
-// DefaultDir returns the XDG config directory for coco-launcher.
+// DefaultDir returns the application data directory for coco-launcher (~/.coco-launcher).
 func DefaultDir() (string, error) {
-	if xdg := strings.TrimSpace(os.Getenv("XDG_CONFIG_HOME")); xdg != "" {
-		return filepath.Join(xdg, "coco-launcher"), nil
-	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("resolve user home dir: %w", err)
 	}
-	return filepath.Join(home, ".config", "coco-launcher"), nil
+	return filepath.Join(home, ".coco-launcher"), nil
 }
 
-// DefaultPrefixRoot returns the default parent directory for new Wine prefixes.
+// DefaultPrefixRoot returns the default parent directory for new Wine prefixes (~/.coco-launcher/prefixes).
 func DefaultPrefixRoot() string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return ""
 	}
-	return filepath.Join(home, "Games", "prefixes")
+	return filepath.Join(home, ".coco-launcher", "prefixes")
+}
+
+// DefaultGamePrefix returns the default Wine prefix path for a game name under prefixRoot.
+func DefaultGamePrefix(prefixRoot, name string) string {
+	root := strings.TrimSpace(prefixRoot)
+	if root == "" {
+		return ""
+	}
+	sub := Slugify(name)
+	if sub == "" {
+		if strings.TrimSpace(name) == "" {
+			sub = Slugify("未命名游戏")
+		} else {
+			sub = "game"
+		}
+	}
+	return filepath.Join(root, sub)
 }
 
 // DefaultAppConfig returns sensible defaults for global settings.
@@ -85,16 +100,12 @@ func DefaultAppConfig() AppConfig {
 
 // NewDefaultGame creates a Game pre-populated with global defaults.
 func NewDefaultGame(cfg AppConfig, id, name string) Game {
-	prefix := ""
-	if cfg.DefaultPrefixDir != "" && name != "" {
-		prefix = filepath.Join(cfg.DefaultPrefixDir, Slugify(name))
-	}
 	return Game{
 		ID:         id,
 		Name:       name,
 		GameID:     "umu-default",
 		ProtonPath: cfg.DefaultProtonPath,
-		PrefixPath: prefix,
+		PrefixPath: DefaultGamePrefix(cfg.DefaultPrefixDir, name),
 		UseSteam:   true,
 		Sandbox: SandboxConfig{
 			Enabled:        cfg.DefaultSandbox.Enabled,

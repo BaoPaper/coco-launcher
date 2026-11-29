@@ -47,6 +47,7 @@ type State struct {
 	editOpen         bool
 	editIsNew        bool
 	editShowAdvanced bool
+	draftPrefixAuto  bool
 	draft            config.Game
 
 	// Global settings modal state.
@@ -155,6 +156,16 @@ func (s *State) iconForGame(g config.Game) *ui.Bitmap {
 	return s.loadBitmap(g.IconPath)
 }
 
+func iconDestPath(iconsDir, exePath string) string {
+	base := filepath.Base(strings.TrimSpace(exePath))
+	stem := strings.TrimSuffix(base, filepath.Ext(base))
+	stem = strings.TrimSpace(stem)
+	if stem == "" || stem == "." || stem == ".." {
+		stem = "icon"
+	}
+	return filepath.Join(iconsDir, stem+".png")
+}
+
 func (s *State) backfillMissingIcons() {
 	type job struct {
 		id      string
@@ -172,7 +183,7 @@ func (s *State) backfillMissingIcons() {
 	iconsDir := icon.DefaultIconsDir(s.store.Dir)
 	go func() {
 		for _, j := range jobs {
-			dest := filepath.Join(iconsDir, j.id+".png")
+			dest := iconDestPath(iconsDir, j.exePath)
 			if err := icon.ExtractToPNG(j.exePath, dest); err != nil {
 				continue
 			}
@@ -203,7 +214,7 @@ func (s *State) extractIconForDraft(exePath string, silent bool) {
 		}
 		return
 	}
-	dest := filepath.Join(icon.DefaultIconsDir(s.store.Dir), s.draft.ID+".png")
+	dest := iconDestPath(icon.DefaultIconsDir(s.store.Dir), exe)
 	go func() {
 		err := icon.ExtractToPNG(exe, dest)
 		if s.win == nil {
@@ -216,7 +227,17 @@ func (s *State) extractIconForDraft(exePath string, silent bool) {
 				}
 				return
 			}
-			s.draft.IconPath = dest
+			if s.editOpen && strings.TrimSpace(s.draft.ExePath) == exe {
+				s.draft.IconPath = dest
+			} else if !s.editOpen {
+				for i := range s.games {
+					if strings.TrimSpace(s.games[i].ExePath) == exe && strings.TrimSpace(s.games[i].IconPath) == "" {
+						s.games[i].IconPath = dest
+						_ = s.store.SaveGames(s.games)
+						break
+					}
+				}
+			}
 			delete(s.iconCache, dest)
 			s.loadBitmap(dest)
 			if !silent {
@@ -248,6 +269,7 @@ func (s *State) openAddGame() {
 	s.draft = config.NewDefaultGame(s.cfg, id, name)
 	s.editIsNew = true
 	s.editShowAdvanced = false
+	s.draftPrefixAuto = true
 	s.editOpen = true
 }
 
@@ -258,32 +280,30 @@ func (s *State) openEditGame(g *config.Game) {
 	s.draft = *g
 	s.editIsNew = false
 	s.editShowAdvanced = false
+	s.draftPrefixAuto = false
 	s.editOpen = true
 }
 
+func (s *State) syncDraftPrefixFromName() {
+	if !s.editIsNew || !s.draftPrefixAuto {
+		return
+	}
+	if p := config.DefaultGamePrefix(s.cfg.DefaultPrefixDir, s.draft.Name); p != "" {
+		s.draft.PrefixPath = p
+	}
+}
+
 func (s *State) saveDraftGame() {
+	if strings.TrimSpace(s.draft.ExePath) == "" {
+		s.notifyErr("请先填写或选择可执行文件 (.exe)")
+		return
+	}
 	if strings.TrimSpace(s.draft.Name) == "" {
 		s.draft.Name = "未命名游戏"
+		s.syncDraftPrefixFromName()
 	}
 	if s.editIsNew {
-		// Recompute a cleaner ID/prefix from final name if still using the placeholder ID.
-		newID := config.NextID(s.games, s.draft.Name)
-		oldAutoPrefix := ""
-		if s.cfg.DefaultPrefixDir != "" {
-			oldAutoPrefix = filepath.Join(s.cfg.DefaultPrefixDir, config.Slugify("新游戏"))
-		}
-		if s.draft.IconPath == filepath.Join(icon.DefaultIconsDir(s.store.Dir), s.draft.ID+".png") && newID != s.draft.ID {
-			newIcon := filepath.Join(icon.DefaultIconsDir(s.store.Dir), newID+".png")
-			if err := os.Rename(s.draft.IconPath, newIcon); err == nil {
-				delete(s.iconCache, s.draft.IconPath)
-				s.draft.IconPath = newIcon
-				s.loadBitmap(newIcon)
-			}
-		}
-		if s.cfg.DefaultPrefixDir != "" && s.draft.PrefixPath == oldAutoPrefix {
-			s.draft.PrefixPath = filepath.Join(s.cfg.DefaultPrefixDir, config.Slugify(s.draft.Name))
-		}
-		s.draft.ID = newID
+		s.draft.ID = config.NextID(s.games, s.draft.Name)
 		s.games = append(s.games, s.draft)
 		s.selectedID = s.draft.ID
 	} else {
@@ -423,8 +443,8 @@ func (s *State) exportDesktop(g *config.Game) {
 func (s *State) createDraftPrefixDir() {
 	p := strings.TrimSpace(s.draft.PrefixPath)
 	if p == "" {
-		if s.cfg.DefaultPrefixDir != "" {
-			p = filepath.Join(s.cfg.DefaultPrefixDir, config.Slugify(s.draft.Name))
+		if def := config.DefaultGamePrefix(s.cfg.DefaultPrefixDir, s.draft.Name); def != "" {
+			p = def
 			s.draft.PrefixPath = p
 		} else {
 			s.notifyErr("请先填写前缀 (WINEPREFIX) 路径")

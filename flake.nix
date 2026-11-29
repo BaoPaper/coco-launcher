@@ -45,6 +45,7 @@
             gopls
             umu-launcher
             bubblewrap
+            mangohud
             pkg-config
             makeWrapper
             gtk3
@@ -75,7 +76,7 @@
 
           postInstall = ''
             wrapProgram $out/bin/coco-launcher \
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.umu-launcher pkgs.bubblewrap ]} \
+              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.umu-launcher pkgs.bubblewrap pkgs.mangohud ]} \
               --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
               --prefix XDG_DATA_DIRS : ${pkgs.lib.escapeShellArg gsettingsDataDirs}
           '';

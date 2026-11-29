@@ -251,6 +251,9 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 			if strings.TrimSpace(g.LaunchOptions) != "" {
 				s.summaryRow(c, "启动选项", g.LaunchOptions)
 			}
+			if g.MangoHud {
+				s.summaryRow(c, "MangoHud", "已启用")
+			}
 		})
 	})
 }
@@ -294,7 +297,9 @@ func (s *State) editGameModalView(c *ui.Context) {
 			ui.Scroll(c).TrackScroll(&s.editScroll).FillWidth().MaxHeight(450).Padding(0, 4, 0, 0).Gap(12).Children(func() {
 				ui.Form(c, func() {
 					ui.Field(c, "游戏名称", func() {
-						ui.TextInput(c, &s.draft.Name).Placeholder("例如：原神").FillWidth()
+						if ui.TextInput(c, &s.draft.Name).Placeholder("输入游戏名称").FillWidth().Changed() {
+							s.syncDraftPrefixFromName()
+						}
 					})
 
 					ui.Field(c, "可执行文件", func() {
@@ -309,6 +314,7 @@ func (s *State) editGameModalView(c *ui.Context) {
 									if strings.TrimSpace(s.draft.Name) == "" || s.draft.Name == "新游戏" {
 										base := filepath.Base(path)
 										s.draft.Name = strings.TrimSuffix(base, filepath.Ext(base))
+										s.syncDraftPrefixFromName()
 									}
 									if strings.TrimSpace(s.draft.IconPath) == "" {
 										s.extractIconForDraft(path, true)
@@ -339,15 +345,6 @@ func (s *State) editGameModalView(c *ui.Context) {
 							}
 						})
 					})
-
-					ui.Field(c, "游戏参数", func() {
-						ui.TextInput(c, &s.draft.Args).Placeholder("可选，传给 .exe，如 -popupwindow").FillWidth()
-					})
-
-					ui.Field(c, "自定义启动参数", func() {
-						ui.TextInput(c, &s.draft.LaunchOptions).
-							Placeholder("例如 MANGOHUD=1 PROTON_LOG=1 或 gamemoderun %command%").FillWidth()
-					}).Description("支持 KEY=VAL 环境变量及 wrapper %command% args 包装语法。")
 
 					protonOpts := s.protonOptions()
 					choice := s.protonLabelForPath(s.draft.ProtonPath)
@@ -380,10 +377,13 @@ func (s *State) editGameModalView(c *ui.Context) {
 
 					ui.Field(c, "Wine 前缀", func() {
 						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							ui.TextInput(c, &s.draft.PrefixPath).Placeholder("/path/to/prefix").Grow(1)
+							if ui.TextInput(c, &s.draft.PrefixPath).Placeholder("/path/to/prefix").Grow(1).Changed() {
+								s.draftPrefixAuto = false
+							}
 							if ui.Button(c, "浏览...").Clicked() {
 								s.pickDir("选择 Wine 前缀目录", s.draft.PrefixPath, func(path string) {
 									s.draft.PrefixPath = path
+									s.draftPrefixAuto = false
 								})
 							}
 							if ui.Button(c, "创建").Clicked() {
@@ -420,7 +420,7 @@ func (s *State) editGameModalView(c *ui.Context) {
 
 				// Compact collapsible advanced toggle.
 				ui.Row(c).FillWidth().Padding(4, 0).Children(func() {
-					lbl := "展开更多选项 (GAMEID / 工作目录 / 游戏根目录)"
+					lbl := "展开更多选项 (启动选项 / MangoHud / GAMEID / 目录)"
 					if s.editShowAdvanced {
 						lbl = "收起更多选项"
 					}
@@ -431,6 +431,19 @@ func (s *State) editGameModalView(c *ui.Context) {
 
 				if s.editShowAdvanced {
 					ui.Form(c, func() {
+						ui.Field(c, "游戏参数", func() {
+							ui.TextInput(c, &s.draft.Args).Placeholder("可选，传给 .exe 的命令行参数，如 -popupwindow").FillWidth()
+						})
+						ui.Field(c, "启动选项", func() {
+							ui.TextInput(c, &s.draft.LaunchOptions).
+								Placeholder("例如 PROTON_LOG=1 DXVK_HUD=fps 或 gamemoderun %command%").FillWidth()
+						}).Description("支持 KEY=VAL 环境变量及 wrapper %command% args 包装语法。")
+						ui.Field(c, "MangoHud", func() {
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Switch(c, &s.draft.MangoHud).Label("启用 MangoHud")
+								ui.Text(c, "启用性能监控浮层 (mangohud)").FontSize(12).TextColor(t.TextMuted)
+							})
+						})
 						ui.Field(c, "GAMEID", func() {
 							ui.TextInput(c, &s.draft.GameID).Placeholder("umu-default").FillWidth()
 						})
@@ -463,7 +476,7 @@ func (s *State) editGameModalView(c *ui.Context) {
 				if ui.Button(c, "取消").Clicked() {
 					s.editOpen = false
 				}
-				if ui.PrimaryButton(c, "保存").Clicked() {
+				if ui.PrimaryButton(c, "保存").Disabled(strings.TrimSpace(s.draft.ExePath) == "").Clicked() {
 					s.saveDraftGame()
 				}
 			})
@@ -480,7 +493,7 @@ func (s *State) settingsModalView(c *ui.Context) {
 		ui.Column(c).Width(560).Gap(14).Children(func() {
 			ui.Column(c).Gap(2).Children(func() {
 				ui.Text(c, "全局设置").FontSize(17).Bold()
-				ui.Text(c, fmt.Sprintf("配置目录：%s", s.store.Dir)).FontSize(11).TextColor(t.TextMuted)
+				ui.Text(c, fmt.Sprintf("数据目录：%s", s.store.Dir)).FontSize(11).TextColor(t.TextMuted)
 			})
 
 			ui.Scroll(c).TrackScroll(&s.cfgScroll).FillWidth().MaxHeight(420).Gap(12).Children(func() {
@@ -511,7 +524,7 @@ func (s *State) settingsModalView(c *ui.Context) {
 
 					ui.Field(c, "默认前缀目录", func() {
 						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							ui.TextInput(c, &s.draftCfg.DefaultPrefixDir).Placeholder("~/Games/prefixes").Grow(1)
+							ui.TextInput(c, &s.draftCfg.DefaultPrefixDir).Placeholder("~/.coco-launcher/prefixes").Grow(1)
 							if ui.Button(c, "浏览...").Clicked() {
 								s.pickDir("选择默认前缀存放目录", s.draftCfg.DefaultPrefixDir, func(path string) {
 									s.draftCfg.DefaultPrefixDir = path

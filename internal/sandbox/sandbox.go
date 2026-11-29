@@ -16,6 +16,7 @@ type HostContext struct {
 	XDGDataHome string
 	BwrapBin    string
 	UmuBin      string
+	MangoHudBin string
 }
 
 // CommandSpec describes the final command ready to be passed to os/exec.
@@ -58,6 +59,9 @@ func ResolveHostContext(ctx HostContext) (HostContext, error) {
 	}
 	if ctx.UmuBin == "" {
 		ctx.UmuBin = "umu-run"
+	}
+	if ctx.MangoHudBin == "" {
+		ctx.MangoHudBin = "mangohud"
 	}
 	return ctx, nil
 }
@@ -108,8 +112,13 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 		for _, kv := range envPairs {
 			hostEnv = append(hostEnv, kv.Key+"="+kv.Value)
 		}
-		innerBin = ctx.UmuBin
-		innerArgs = runArgs
+		if !isAux && game.MangoHud {
+			innerBin = ctx.MangoHudBin
+			innerArgs = append([]string{ctx.UmuBin}, runArgs...)
+		} else {
+			innerBin = ctx.UmuBin
+			innerArgs = runArgs
+		}
 	} else {
 		var args []string
 		args = append(args, "--dev-bind", "/", "/")
@@ -143,6 +152,10 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 				"--ro-bind-try", nixProfile, nixProfile,
 				"--ro-bind-try", hmNixProfile, hmNixProfile,
 			)
+			if game.Sandbox.IsolateHome && game.MangoHud {
+				mangoHudCfg := filepath.Join(ctx.Home, ".config", "MangoHud")
+				args = append(args, "--ro-bind-try", mangoHudCfg, mangoHudCfg)
+			}
 		}
 
 		if extraBwrap := SplitArgs(game.BwrapArgs); len(extraBwrap) > 0 {
@@ -157,6 +170,9 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 			args = append(args, "--setenv", kv.Key, kv.Value)
 		}
 
+		if !isAux && game.MangoHud {
+			args = append(args, ctx.MangoHudBin)
+		}
 		args = append(args, ctx.UmuBin)
 		args = append(args, runArgs...)
 
