@@ -172,103 +172,223 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 		c.After(time.Second)
 	}
 
-	ui.Scroll(c.Key(g.ID)).TrackScroll(&s.detailScroll).Fill().Padding(28, 32).Gap(22).Children(func() {
-		// Hero section: Icon + Title + Playtime metadata.
-		ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
-			s.gameIconBox(c, *g, 72, 16)
+	totalPlay := config.FormatPlayTime(g.PlayTimeSeconds + int64(session.Seconds()))
+	lastPlayed := "尚未游玩"
+	if !g.LastPlayedAt.IsZero() {
+		lastPlayed = formatLastPlayed(g.LastPlayedAt)
+	}
 
-			ui.Column(c).Grow(1).Gap(6).Children(func() {
-				ui.Row(c).Gap(10).AlignItems(ui.Center).Children(func() {
-					ui.Text(c, fallback(g.Name, "未命名游戏")).FontSize(24).Bold().SingleLine()
-					if running {
-						ui.Badge(c, "运行中")
-					}
-					if g.Sandbox.Enabled {
-						ui.Badge(c, "bwrap 沙盒")
-					}
-					if g.MangoHud.Enabled {
-						ui.Badge(c, "MangoHud")
-					}
+	ui.Scroll(c.Key(g.ID)).TrackScroll(&s.detailScroll).Fill().Padding(24, 28).Gap(16).Children(func() {
+		// Hero card: Identity, live status, stat tiles, and primary/secondary actions.
+		ui.Column(c).FillWidth().Padding(22, 24).Gap(18).Radius(14).
+			Background(t.Surface).Border(1, t.Border).Children(func() {
+			ui.Row(c).FillWidth().Gap(18).AlignItems(ui.Center).Children(func() {
+				s.gameIconBox(c, *g, 76, 18)
+
+				ui.Column(c).Grow(1).Gap(10).Children(func() {
+					ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Wrap().Children(func() {
+						ui.Text(c, fallback(g.Name, "未命名游戏")).FontSize(24).Bold().SingleLine()
+						if running {
+							pillText := "运行中"
+							if session > 0 {
+								pillText = fmt.Sprintf("运行中 · %s", formatClockDuration(session))
+							}
+							ui.Box(c).Padding(3, 10).Radius(999).
+								Background(t.Success.Alpha(0.14)).Border(1, t.Success.Alpha(0.35)).Children(func() {
+								ui.Text(c, pillText).FontSize(11).FontWeight(600).TextColor(t.Success)
+							})
+						}
+						if g.Sandbox.Enabled {
+							ui.Badge(c, "bwrap 沙盒")
+						}
+						if g.MangoHud.Enabled {
+							ui.Badge(c, "MangoHud")
+						}
+					})
+
+					ui.Row(c).FillWidth().Gap(10).Wrap().Children(func() {
+						s.statTile(c, "累计游玩", totalPlay)
+						s.statTile(c, "上次游玩", lastPlayed)
+						s.statTile(c, "Proton 版本", protonDisplayName(g.ProtonPath))
+					})
 				})
+			})
 
-				totalPlay := config.FormatPlayTime(g.PlayTimeSeconds + int64(session.Seconds()))
-				meta := fmt.Sprintf("游玩时长：%s", totalPlay)
-				if running && session > 0 {
-					meta += fmt.Sprintf("（本次 %s）", formatClockDuration(session))
+			ui.Divider(c)
+
+			// Action bar: Primary CTA on left, configuration & secondary menu on right.
+			ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
+				if running {
+					stopBtn := ui.ButtonBase(c).Padding(9, 20).Radius(9).Gap(8).AlignItems(ui.Center).
+						Background(t.Danger).TextColor(t.AccentText)
+					if stopBtn.Pressed() {
+						stopBtn.Background(t.Danger.Mix(ui.Color{A: 255}, 0.2))
+					} else if stopBtn.Hovered() {
+						stopBtn.Background(t.Danger.Mix(ui.Color{A: 255}, 0.1))
+					}
+					stopBtn.Children(func() {
+						if s.icons.stop != nil {
+							ui.Icon(c, s.icons.stop).Size(14, 14).TextColor(t.AccentText)
+						}
+						ui.Text(c, "停止游戏").FontSize(14).FontWeight(600).TextColor(t.AccentText)
+					})
+					if stopBtn.Clicked() {
+						s.stopGame(g)
+					}
+				} else {
+					playBtn := ui.PrimaryButton(c, "").Padding(9, 22).Radius(9).Gap(8)
+					playBtn.Children(func() {
+						if s.icons.play != nil {
+							ui.Icon(c, s.icons.play).Size(14, 14)
+						}
+						ui.Text(c, "启动游戏").FontSize(14).FontWeight(600)
+					})
+					if playBtn.Clicked() {
+						s.launchGame(g)
+					}
 				}
-				if !g.LastPlayedAt.IsZero() {
-					meta += fmt.Sprintf("  ·  上次游玩：%s", formatLastPlayed(g.LastPlayedAt))
+
+				ui.Spacer(c)
+
+				editBtn := ui.Button(c, "").Padding(9, 14).Radius(9).Gap(6)
+				editBtn.Children(func() {
+					if s.icons.sliders != nil {
+						ui.Icon(c, s.icons.sliders).Size(14, 14).TextColor(t.TextMuted)
+					}
+					ui.Text(c, "编辑配置").FontSize(13).FontWeight(500)
+				})
+				if editBtn.Clicked() {
+					s.openEditGame(g)
 				}
-				ui.Text(c, meta).FontSize(13).TextColor(t.TextMuted)
+
+				ui.PopoverMenuButton(c, "更多操作", func(m *ui.Menu) {
+					s.buildGameActionMenu(c, m, g, running)
+				}).Padding(9, 14).Radius(9).FontSize(13)
 			})
 		})
 
-		// Primary action row (clean & scannable).
-		ui.Row(c).FillWidth().Gap(10).AlignItems(ui.Center).Wrap().Children(func() {
-			if running {
-				if ui.Button(c, "停止游戏").Padding(9, 20).Clicked() {
-					s.stopGame(g)
-				}
-			} else {
-				if ui.PrimaryButton(c, "启动游戏").Padding(9, 22).Clicked() {
-					s.launchGame(g)
-				}
-			}
-
-			if ui.Button(c, "编辑配置").Padding(9, 14).Clicked() {
-				s.openEditGame(g)
-			}
-			logLabel := "运行日志"
-			if n := len(s.runner.Logs(g.ID)); n > 0 {
-				logLabel = fmt.Sprintf("运行日志 (%d)", n)
-			}
-			if ui.Button(c, logLabel).Padding(9, 14).Clicked() {
-				s.logsOpen = true
-			}
-			if ui.Button(c, "预览命令").Padding(9, 14).Clicked() {
-				s.openPreview(g)
-			}
-			if ui.Button(c, "导出 .desktop").Padding(9, 14).Clicked() {
-				s.exportDesktop(g)
-			}
-		})
-
-		// Concise read-only summary card (zero form clutter).
-		ui.Column(c).FillWidth().Padding(18, 20).Gap(12).Radius(10).
+		// Read-only overview card: core execution environment.
+		ui.Column(c).FillWidth().Padding(18, 22).Gap(12).Radius(12).
 			Background(t.Surface).Border(1, t.Border).Children(func() {
 			ui.Text(c, "运行概览").FontSize(13).FontWeight(600).TextColor(t.TextMuted)
 
-			s.summaryRow(c, "可执行文件", fallback(g.ExePath, "未设置（请点击「编辑配置」）"))
-			s.summaryRow(c, "Proton", protonDisplayName(g.ProtonPath))
+			s.summaryRow(c, "可执行文件", fallback(g.ExePath, "未设置（请点击「编辑配置」）"), true)
+			s.summaryRow(c, "Proton 路径", fallback(g.ProtonPath, "未设置"), true)
+			s.summaryRow(c, "Wine 前缀", fallback(g.PrefixPath, "未设置"), true)
+			s.summaryRow(c, "GAMEID", fallback(g.GameID, "umu-default"), true)
+			if strings.TrimSpace(g.WorkDir) != "" {
+				s.summaryRow(c, "工作目录", g.WorkDir, true)
+			}
+		})
 
-			ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-				ui.Text(c, "Wine 前缀").Width(100).FontSize(13).TextColor(t.TextMuted)
-				ui.Text(c, fallback(g.PrefixPath, "未设置")).FontSize(13).Grow(1).SingleLine()
-				if ui.Button(c, "winecfg").Padding(4, 10).Disabled(running).Clicked() {
-					s.launchGame(g, "winecfg")
-				}
-			})
+		// Read-only overview card: isolation, overlay & launch options.
+		ui.Column(c).FillWidth().Padding(18, 22).Gap(12).Radius(12).
+			Background(t.Surface).Border(1, t.Border).Children(func() {
+			ui.Text(c, "沙盒与增强配置").FontSize(13).FontWeight(600).TextColor(t.TextMuted)
 
-			s.summaryRow(c, "沙盒隔离", sandboxSummary(g))
-
+			s.summaryRow(c, "沙盒隔离", sandboxSummary(g), false)
+			if g.Sandbox.Enabled && strings.TrimSpace(g.Sandbox.GameDir) != "" {
+				s.summaryRow(c, "游戏挂载目录", g.Sandbox.GameDir, true)
+			}
+			if g.Sandbox.Enabled && strings.TrimSpace(g.BwrapArgs) != "" {
+				s.summaryRow(c, "额外 bwrap", g.BwrapArgs, true)
+			}
+			s.summaryRow(c, "MangoHud", g.MangoHud.Summary(), false)
 			if strings.TrimSpace(g.Args) != "" {
-				s.summaryRow(c, "游戏参数", g.Args)
+				s.summaryRow(c, "游戏参数", g.Args, true)
 			}
 			if strings.TrimSpace(g.LaunchOptions) != "" {
-				s.summaryRow(c, "启动选项", g.LaunchOptions)
-			}
-			if g.MangoHud.Enabled {
-				s.summaryRow(c, "MangoHud", g.MangoHud.Summary())
+				s.summaryRow(c, "启动选项", g.LaunchOptions, true)
 			}
 		})
 	})
 }
 
-func (s *State) summaryRow(c *ui.Context, label, value string) {
+type wineToolSpec struct {
+	Label    string
+	Subtitle string
+	Args     []string
+	Icon     func(ic appIcons) *mygo.MenuIcon
+}
+
+var winePrefixTools = []wineToolSpec{
+	{Label: "打开文件管理器", Subtitle: "winefile · 浏览前缀虚拟驱动器与目录", Args: []string{"winefile"}, Icon: func(ic appIcons) *mygo.MenuIcon { return ic.mFolder }},
+	{Label: "Wine 设置", Subtitle: "winecfg · Windows 版本与 DLL 覆盖", Args: []string{"winecfg"}, Icon: func(ic appIcons) *mygo.MenuIcon { return ic.mWrench }},
+	{Label: "注册表编辑器", Subtitle: "regedit · 查看与修改前缀注册表", Args: []string{"regedit"}, Icon: func(ic appIcons) *mygo.MenuIcon { return ic.mLayers }},
+	{Label: "任务管理器", Subtitle: "taskmgr · 查看并结束前缀内进程", Args: []string{"taskmgr"}, Icon: func(ic appIcons) *mygo.MenuIcon { return ic.mActivity }},
+	{Label: "程序卸载", Subtitle: "uninstaller · 管理前缀已安装程序", Args: []string{"uninstaller"}, Icon: func(ic appIcons) *mygo.MenuIcon { return ic.mBox }},
+	{Label: "控制面板", Subtitle: "control · 打开 Wine 控制面板", Args: []string{"control"}, Icon: func(ic appIcons) *mygo.MenuIcon { return ic.mSliders }},
+	{Label: "命令提示符", Subtitle: "wineconsole cmd · 在前缀内打开控制台", Args: []string{"wineconsole", "cmd"}, Icon: func(ic appIcons) *mygo.MenuIcon { return ic.mTerminal }},
+}
+
+func (s *State) buildGameActionMenu(c *ui.Context, m *ui.Menu, g *config.Game, running bool) {
+	t := c.Theme()
+	m.MaxWidth(300)
+
+	logLabel := "查看运行日志"
+	if n := len(s.runner.Logs(g.ID)); n > 0 {
+		logLabel = fmt.Sprintf("查看运行日志 (%d)", n)
+	}
+	if m.Item(logLabel).Icon(s.icons.mTerminal).Chosen() {
+		s.logsOpen = true
+	}
+	if m.Item("预览启动命令").Icon(s.icons.mCode).Chosen() {
+		s.openPreview(g)
+	}
+	if m.Item("导出桌面快捷方式 (.desktop)").Icon(s.icons.mExport).Chosen() {
+		s.exportDesktop(g)
+	}
+
+	m.Separator()
+
+	m.Submenu("Wine 前缀工具", func(sub *ui.Menu) {
+		sub.MaxWidth(310)
+		for _, tool := range winePrefixTools {
+			it := sub.Item(tool.Label).Subtitle(tool.Subtitle).Icon(tool.Icon(s.icons)).Disabled(running)
+			if running {
+				it.Tooltip("游戏运行中，暂无法启动前缀工具")
+			}
+			if it.Chosen() {
+				s.launchGame(g, tool.Args...)
+			}
+		}
+	}).Icon(s.icons.mWrench)
+
+	m.Submenu("复制路径", func(sub *ui.Menu) {
+		if sub.Item("复制可执行文件路径").Icon(s.icons.mCopy).Disabled(strings.TrimSpace(g.ExePath) == "").Chosen() {
+			s.copyToClipboard(g.ExePath, "已复制可执行文件路径")
+		}
+		if sub.Item("复制 Wine 前缀路径").Icon(s.icons.mCopy).Disabled(strings.TrimSpace(g.PrefixPath) == "").Chosen() {
+			s.copyToClipboard(g.PrefixPath, "已复制 Wine 前缀路径")
+		}
+	}).Icon(s.icons.mCopy)
+
+	m.Separator()
+
+	if m.Item("移除游戏...").Icon(s.icons.mTrash).IconColor(t.Danger).Chosen() {
+		s.confirmDelete = true
+	}
+}
+
+func (s *State) statTile(c *ui.Context, label, value string) {
+	t := c.Theme()
+	ui.Column(c).Padding(7, 11).Gap(2).Radius(8).
+		Background(t.Background).Border(1, t.Border).Children(func() {
+		ui.Text(c, label).FontSize(11).TextColor(t.TextMuted)
+		ui.Text(c, value).FontSize(13).FontWeight(600).SingleLine()
+	})
+}
+
+func (s *State) summaryRow(c *ui.Context, label, value string, mono bool) {
 	t := c.Theme()
 	ui.Row(c).FillWidth().Gap(12).AlignItems(ui.Center).Children(func() {
-		ui.Text(c, label).Width(100).FontSize(13).TextColor(t.TextMuted)
-		ui.Text(c, value).FontSize(13).Grow(1).SingleLine()
+		ui.Text(c, label).Width(104).FontSize(13).TextColor(t.TextMuted)
+		txt := ui.Text(c, value).Grow(1).SingleLine()
+		if mono {
+			txt.Font("monospace").FontSize(12)
+		} else {
+			txt.FontSize(13)
+		}
 	})
 }
 

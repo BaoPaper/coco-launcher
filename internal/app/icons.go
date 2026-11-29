@@ -1,0 +1,93 @@
+package app
+
+import (
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
+)
+
+type appIcons struct {
+	play     *ui.SVG
+	stop     *ui.SVG
+	sliders  *ui.SVG
+	terminal *ui.SVG
+	code     *ui.SVG
+	export   *ui.SVG
+	folder   *ui.SVG
+	wrench   *ui.SVG
+	layers   *ui.SVG
+	activity *ui.SVG
+	box      *ui.SVG
+	copy     *ui.SVG
+	trash    *ui.SVG
+
+	mTerminal *mygo.MenuIcon
+	mCode     *mygo.MenuIcon
+	mExport   *mygo.MenuIcon
+	mFolder   *mygo.MenuIcon
+	mWrench   *mygo.MenuIcon
+	mLayers   *mygo.MenuIcon
+	mActivity *mygo.MenuIcon
+	mBox      *mygo.MenuIcon
+	mSliders  *mygo.MenuIcon
+	mCopy     *mygo.MenuIcon
+	mTrash    *mygo.MenuIcon
+}
+
+func loadAppIcons() appIcons {
+	parse := func(raw string) *ui.SVG {
+		s, _ := ui.ParseSVG([]byte(raw))
+		return s
+	}
+	menu := func(s *ui.SVG) *mygo.MenuIcon {
+		if s == nil {
+			return nil
+		}
+		ic, _ := mygo.NewMenuIconSVG(s, true)
+		return ic
+	}
+
+	ic := appIcons{
+		play:     parse(svgPlay),
+		stop:     parse(svgStop),
+		sliders:  parse(svgSliders),
+		terminal: parse(svgTerminal),
+		code:     parse(svgCode),
+		export:   parse(svgExport),
+		folder:   parse(svgFolder),
+		wrench:   parse(svgWrench),
+		layers:   parse(svgLayers),
+		activity: parse(svgActivity),
+		box:      parse(svgBox),
+		copy:     parse(svgCopy),
+		trash:    parse(svgTrash),
+	}
+	ic.mTerminal = menu(ic.terminal)
+	ic.mCode = menu(ic.code)
+	ic.mExport = menu(ic.export)
+	ic.mFolder = menu(ic.folder)
+	ic.mWrench = menu(ic.wrench)
+	ic.mLayers = menu(ic.layers)
+	ic.mActivity = menu(ic.activity)
+	ic.mBox = menu(ic.box)
+	ic.mSliders = menu(ic.sliders)
+	ic.mCopy = menu(ic.copy)
+	ic.mTrash = menu(ic.trash)
+	return ic
+}
+
+const (
+	svgPlay = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><polygon points="6 4 20 12 6 20 6 4"/></svg>`
+	svgStop = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>`
+
+	svgSliders  = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>`
+	svgTerminal = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/></svg>`
+	svgCode     = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`
+	svgExport   = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`
+	svgFolder   = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`
+	svgWrench   = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>`
+	svgLayers   = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/></svg>`
+	svgActivity = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>`
+	svgBox      = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>`
+	svgCopy     = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`
+	svgTrash    = `<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/></svg>`
+)

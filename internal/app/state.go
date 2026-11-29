@@ -32,6 +32,7 @@ type State struct {
 	runner    *runner.Runner
 	win       *mygo.Window
 	appSVG    *ui.SVG
+	icons     appIcons
 	iconCache map[string]*ui.Bitmap
 
 	// Navigation & layout state.
@@ -76,6 +77,7 @@ func New(store *config.Store, cfg config.AppConfig, games []config.Game, launchG
 		cfg:             cfg,
 		games:           games,
 		appSVG:          appSVG,
+		icons:           loadAppIcons(),
 		iconCache:       make(map[string]*ui.Bitmap),
 		sidebarWidth:    245,
 		pendingLaunchID: strings.TrimSpace(launchGameID),
