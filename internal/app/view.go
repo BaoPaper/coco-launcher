@@ -56,6 +56,9 @@ func (s *State) sidebarView(c *ui.Context) {
 	ui.Column(c).Fill().Background(t.Surface).BorderWidth(0, 1, 0, 0).BorderColor(t.Border).Children(func() {
 		// Minimal header.
 		ui.Row(c).Padding(14, 14, 10, 14).Gap(8).AlignItems(ui.Center).Children(func() {
+			if s.appSVG != nil {
+				ui.Image(c, s.appSVG).Size(22, 22).Fit(ui.Contain)
+			}
 			ui.Text(c, "Coco").FontSize(16).Bold().Grow(1)
 			if ui.PrimaryButton(c, "+ 新增").Padding(5, 10).Clicked() {
 				s.openAddGame()
@@ -144,6 +147,9 @@ func (s *State) mainPaneView(c *ui.Context) {
 func (s *State) emptyStateView(c *ui.Context) {
 	t := c.Theme()
 	ui.Column(c).Fill().Center().Gap(14).Padding(32).Children(func() {
+		if s.appSVG != nil {
+			ui.Image(c, s.appSVG).Size(72, 72).Fit(ui.Contain)
+		}
 		ui.Text(c, "Coco").FontSize(26).Bold()
 		ui.Text(c, "轻量化 Proton 游戏启动器 · 原生 bubblewrap 沙盒隔离").TextColor(t.TextMuted)
 		ui.Row(c).Gap(10).Children(func() {

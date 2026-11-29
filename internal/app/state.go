@@ -12,6 +12,7 @@ import (
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
+	"coco-launcher/assets"
 	"coco-launcher/internal/config"
 	"coco-launcher/internal/desktop"
 	"coco-launcher/internal/icon"
@@ -31,6 +32,7 @@ type State struct {
 	protons   []proton.Installation
 	runner    *runner.Runner
 	win       *mygo.Window
+	appSVG    *ui.SVG
 	iconCache map[string]*ui.Bitmap
 
 	// Navigation & layout state.
@@ -67,10 +69,12 @@ type State struct {
 
 // New initializes application state from persisted store and discovered Protons.
 func New(store *config.Store, cfg config.AppConfig, games []config.Game) *State {
+	appSVG, _ := ui.ParseSVG(assets.AppIconSVG)
 	s := &State{
 		store:        store,
 		cfg:          cfg,
 		games:        games,
+		appSVG:       appSVG,
 		iconCache:    make(map[string]*ui.Bitmap),
 		sidebarWidth: 245,
 	}
@@ -116,6 +120,7 @@ func (s *State) Run() error {
 			MinHeight: 500,
 			Content:   ui.View(s.view),
 		})
+		_ = s.win.SetIcon(assets.AppIconPNG)
 		s.backfillMissingIcons()
 	})
 	return mygo.App.Run()

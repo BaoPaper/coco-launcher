@@ -63,25 +63,42 @@
         };
       });
 
-      packages = forAllSystems ({ pkgs, runtimeLibs, gsettingsDataDirs }: {
-        default = pkgs.buildGoModule {
-          pname = "coco-launcher";
-          version = "0.1.0";
-          src = ./.;
-          subPackages = [ "cmd/coco-launcher" ];
-          env.CGO_ENABLED = "0";
-          vendorHash = "sha256-97uPfYFn23ckG/IjqqdV5K2jcV4I6Zl01hgsYOxM9r8=";
+      packages = forAllSystems ({ pkgs, runtimeLibs, gsettingsDataDirs }:
+        let
+          desktopItem = pkgs.makeDesktopItem {
+            name = "coco-launcher";
+            desktopName = "Coco";
+            comment = "Lightweight umu-launcher game launcher with bubblewrap sandboxing";
+            exec = "coco-launcher";
+            icon = "coco-launcher";
+            categories = [ "Game" ];
+            startupWMClass = "coco-launcher";
+          };
+        in
+        {
+          default = pkgs.buildGoModule {
+            pname = "coco-launcher";
+            version = "0.1.0";
+            src = ./.;
+            subPackages = [ "cmd/coco-launcher" ];
+            env.CGO_ENABLED = "0";
+            vendorHash = "sha256-97uPfYFn23ckG/IjqqdV5K2jcV4I6Zl01hgsYOxM9r8=";
 
-          nativeBuildInputs = [ pkgs.makeWrapper ];
+            nativeBuildInputs = [ pkgs.makeWrapper ];
 
-          postInstall = ''
-            wrapProgram $out/bin/coco-launcher \
-              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.umu-launcher pkgs.bubblewrap pkgs.mangohud ]} \
-              --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
-              --prefix XDG_DATA_DIRS : ${pkgs.lib.escapeShellArg gsettingsDataDirs}
-          '';
-        };
-      });
+            postInstall = ''
+              wrapProgram $out/bin/coco-launcher \
+                --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.umu-launcher pkgs.bubblewrap pkgs.mangohud ]} \
+                --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
+                --prefix XDG_DATA_DIRS : ${pkgs.lib.escapeShellArg gsettingsDataDirs}
+
+              install -Dm644 ${./assets/coco-launcher.png} \
+                $out/share/icons/hicolor/256x256/apps/coco-launcher.png
+              install -Dm644 ${desktopItem}/share/applications/coco-launcher.desktop \
+                $out/share/applications/coco-launcher.desktop
+            '';
+          };
+        });
 
       apps = forAllSystems ({ pkgs, ... }: {
         default = {

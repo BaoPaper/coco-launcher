@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="17.75 17 91.5 91.5" width="128" height="128">
+  <defs>
+    <clipPath id="shell-clip">
+      <path d="M21 54 C21 89, 38 108, 64 108 C90 108, 107 89, 107 54 Z"/>
+    </clipPath>
+    <clipPath id="water-clip">
+      <ellipse cx="64" cy="56" rx="29.5" ry="14"/>
+    </clipPath>
+  </defs>
+
+  <!-- Two-tone tropical leaf -->
+  <path d="M74 39 C82 21, 102 19, 108 28 C100 39, 86 43, 74 39 Z" fill="#2D936C"/>
+  <path d="M74 39 C84 31, 98 28, 108 28 C100 39, 86 43, 74 39 Z" fill="#1E6B4E"/>
+
+  <!-- Tilted coconut bowl -->
+  <g transform="rotate(-10 64 68)">
+    <g clip-path="url(#shell-clip)">
+      <rect x="18" y="50" width="92" height="62" fill="#6F422B"/>
+      <path d="M62 52 C68 78, 62 98, 48 110 H112 V52 Z" fill="#462616"/>
+    </g>
+    <ellipse cx="64" cy="54" rx="43" ry="22" fill="#7D4C33"/>
+    <ellipse cx="64" cy="54.5" rx="37.5" ry="18.5" fill="#FAF3E6"/>
+    <ellipse cx="64" cy="56" rx="29.5" ry="14" fill="#D5C4AC"/>
+    <g clip-path="url(#water-clip)">
+      <ellipse cx="64" cy="60.5" rx="27.5" ry="11.5" fill="#4CC3B3"/>
+      <path d="M44 58 Q56 54 70 55.5" fill="none" stroke="#E6FFFA" stroke-width="2.4" stroke-linecap="round"/>
+    </g>
+  </g>
+
+  <!-- Straw -->
+  <path d="M68 58 L86 24 C87.5 21.3, 89.5 20.5, 92.5 20.5 L103 20.5" fill="none" stroke="#EE5A36" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
