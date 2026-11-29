@@ -247,9 +247,6 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 				if ui.Button(c, "winecfg").Padding(4, 10).Disabled(running).Clicked() {
 					s.launchGame(g, "winecfg")
 				}
-				if ui.Button(c, "打开目录").Padding(4, 10).Clicked() {
-					s.openInFileManager(g.PrefixPath)
-				}
 			})
 
 			s.summaryRow(c, "沙盒隔离", sandboxSummary(g))

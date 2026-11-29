@@ -3,7 +3,6 @@ package app
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -467,21 +466,6 @@ func (s *State) createDraftPrefixDir() {
 	s.notify("前缀目录已创建")
 }
 
-func (s *State) openInFileManager(path string) {
-	p := strings.TrimSpace(path)
-	if p == "" {
-		s.notifyErr("路径为空")
-		return
-	}
-	if _, err := os.Stat(p); err != nil {
-		s.notifyErr(fmt.Sprintf("路径不存在: %s", p))
-		return
-	}
-	if err := exec.Command("xdg-open", p).Start(); err != nil {
-		s.notifyErr(fmt.Sprintf("无法打开目录: %v", err))
-	}
-}
-
 func (s *State) copyToClipboard(text, successMsg string) {
 	go func() {
 		err := mygo.Clipboard.Write(transfer.TextData(text))
@@ -560,11 +544,17 @@ func resolveExistingDefault(p string) string {
 func (s *State) notify(msg string) {
 	s.pendingToast = msg
 	s.pendingToastErr = false
+	if s.win != nil {
+		s.win.Invalidate()
+	}
 }
 
 func (s *State) notifyErr(msg string) {
 	s.pendingToast = msg
 	s.pendingToastErr = true
+	if s.win != nil {
+		s.win.Invalidate()
+	}
 }
 
 func (s *State) protonOptions() []string {
