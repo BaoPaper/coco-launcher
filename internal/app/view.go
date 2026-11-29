@@ -186,6 +186,9 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 					if g.Sandbox.Enabled {
 						ui.Badge(c, "bwrap 沙盒")
 					}
+					if g.MangoHud.Enabled {
+						ui.Badge(c, "MangoHud")
+					}
 				})
 
 				totalPlay := config.FormatPlayTime(g.PlayTimeSeconds + int64(session.Seconds()))
@@ -257,8 +260,8 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 			if strings.TrimSpace(g.LaunchOptions) != "" {
 				s.summaryRow(c, "启动选项", g.LaunchOptions)
 			}
-			if g.MangoHud {
-				s.summaryRow(c, "MangoHud", "已启用")
+			if g.MangoHud.Enabled {
+				s.summaryRow(c, "MangoHud", g.MangoHud.Summary())
 			}
 		})
 	})
@@ -442,22 +445,11 @@ func (s *State) editGameModalView(c *ui.Context) {
 						})
 						ui.Field(c, "启动选项", func() {
 							ui.TextInput(c, &s.draft.LaunchOptions).
-								Placeholder("例如 PROTON_LOG=1 DXVK_HUD=fps 或 gamemoderun %command%").FillWidth()
+								Placeholder("可选，环境变量或 %command% 包装，如 PROTON_LOG=1").FillWidth()
 						}).Description("支持 KEY=VAL 环境变量及 wrapper %command% args 包装语法。")
-						ui.Field(c, "MangoHud", func() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								ui.Switch(c, &s.draft.MangoHud).Label("启用 MangoHud")
-								ui.Text(c, "启用性能监控浮层 (mangohud)").FontSize(12).TextColor(t.TextMuted)
-							})
-						})
+						s.mangoHudFieldView(c)
 						ui.Field(c, "GAMEID", func() {
 							ui.TextInput(c, &s.draft.GameID).Placeholder("umu-default").FillWidth()
-						})
-						ui.Field(c, "UMU_USE_STEAM", func() {
-							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-								ui.Switch(c, &s.draft.UseSteam).Label("UMU_USE_STEAM")
-								ui.Text(c, "启用 Steam 模式 (UMU_USE_STEAM=1)").FontSize(12).TextColor(t.TextMuted)
-							})
 						})
 						ui.Field(c, "工作目录", func() {
 							ui.TextInput(c, &s.draft.WorkDir).Placeholder("留空默认 .exe 所在目录").FillWidth()

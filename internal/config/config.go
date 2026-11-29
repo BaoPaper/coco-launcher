@@ -9,6 +9,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"coco-launcher/internal/mangohud"
 )
 
 // SandboxConfig defines bubblewrap isolation options for a game.
@@ -21,22 +23,21 @@ type SandboxConfig struct {
 
 // Game represents a configured game entry.
 type Game struct {
-	ID              string        `json:"id"`
-	Name            string        `json:"name"`
-	ExePath         string        `json:"exe_path"`
-	IconPath        string        `json:"icon_path,omitempty"`
-	Args            string        `json:"args,omitempty"`
-	LaunchOptions   string        `json:"launch_options,omitempty"`
-	BwrapArgs       string        `json:"bwrap_args,omitempty"`
-	WorkDir         string        `json:"work_dir,omitempty"`
-	GameID          string        `json:"game_id,omitempty"`
-	ProtonPath      string        `json:"proton_path"`
-	PrefixPath      string        `json:"prefix_path"`
-	UseSteam        bool          `json:"use_steam"`
-	MangoHud        bool          `json:"mangohud,omitempty"`
-	Sandbox         SandboxConfig `json:"sandbox"`
-	PlayTimeSeconds int64         `json:"play_time_seconds,omitempty"`
-	LastPlayedAt    time.Time     `json:"last_played_at,omitempty"`
+	ID              string          `json:"id"`
+	Name            string          `json:"name"`
+	ExePath         string          `json:"exe_path"`
+	IconPath        string          `json:"icon_path,omitempty"`
+	Args            string          `json:"args,omitempty"`
+	LaunchOptions   string          `json:"launch_options,omitempty"`
+	BwrapArgs       string          `json:"bwrap_args,omitempty"`
+	WorkDir         string          `json:"work_dir,omitempty"`
+	GameID          string          `json:"game_id,omitempty"`
+	ProtonPath      string          `json:"proton_path"`
+	PrefixPath      string          `json:"prefix_path"`
+	MangoHud        mangohud.Config `json:"mangohud"`
+	Sandbox         SandboxConfig   `json:"sandbox"`
+	PlayTimeSeconds int64           `json:"play_time_seconds,omitempty"`
+	LastPlayedAt    time.Time       `json:"last_played_at,omitempty"`
 }
 
 // AppConfig holds global launcher preferences.
@@ -106,7 +107,6 @@ func NewDefaultGame(cfg AppConfig, id, name string) Game {
 		GameID:     "umu-default",
 		ProtonPath: cfg.DefaultProtonPath,
 		PrefixPath: DefaultGamePrefix(cfg.DefaultPrefixDir, name),
-		UseSteam:   true,
 		Sandbox: SandboxConfig{
 			Enabled:        cfg.DefaultSandbox.Enabled,
 			IsolateHome:    cfg.DefaultSandbox.IsolateHome,

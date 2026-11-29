@@ -102,7 +102,7 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 	}
 
 	workDir := EffectiveWorkDir(game)
-	envPairs := buildEnvPairs(game, launchOpts.Envs)
+	envPairs := buildEnvPairs(game, isAux, launchOpts.Envs)
 
 	var innerBin string
 	var innerArgs []string
@@ -112,7 +112,7 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 		for _, kv := range envPairs {
 			hostEnv = append(hostEnv, kv.Key+"="+kv.Value)
 		}
-		if !isAux && game.MangoHud {
+		if !isAux && game.MangoHud.Enabled {
 			innerBin = ctx.MangoHudBin
 			innerArgs = append([]string{ctx.UmuBin}, runArgs...)
 		} else {
@@ -152,7 +152,7 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 				"--ro-bind-try", nixProfile, nixProfile,
 				"--ro-bind-try", hmNixProfile, hmNixProfile,
 			)
-			if game.Sandbox.IsolateHome && game.MangoHud {
+			if game.Sandbox.IsolateHome && game.MangoHud.Enabled {
 				mangoHudCfg := filepath.Join(ctx.Home, ".config", "MangoHud")
 				args = append(args, "--ro-bind-try", mangoHudCfg, mangoHudCfg)
 			}
@@ -170,7 +170,7 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 			args = append(args, "--setenv", kv.Key, kv.Value)
 		}
 
-		if !isAux && game.MangoHud {
+		if !isAux && game.MangoHud.Enabled {
 			args = append(args, ctx.MangoHudBin)
 		}
 		args = append(args, ctx.UmuBin)
@@ -357,7 +357,7 @@ func EffectiveWorkDir(game config.Game) string {
 	return ""
 }
 
-func buildEnvPairs(game config.Game, launchEnvs []envPair) []envPair {
+func buildEnvPairs(game config.Game, isAux bool, launchEnvs []envPair) []envPair {
 	pairs := []envPair{
 		{Key: "WINEPREFIX", Value: game.PrefixPath},
 		{Key: "PROTONPATH", Value: game.ProtonPath},
@@ -365,8 +365,10 @@ func buildEnvPairs(game config.Game, launchEnvs []envPair) []envPair {
 	if gid := strings.TrimSpace(game.GameID); gid != "" {
 		pairs = append(pairs, envPair{Key: "GAMEID", Value: gid})
 	}
-	if game.UseSteam {
-		pairs = append(pairs, envPair{Key: "UMU_USE_STEAM", Value: "1"})
+	if !isAux {
+		if mhCfg := game.MangoHud.BuildEnvConfig(); mhCfg != "" {
+			pairs = append(pairs, envPair{Key: "MANGOHUD_CONFIG", Value: mhCfg})
+		}
 	}
 	pairs = append(pairs, launchEnvs...)
 	return pairs
