@@ -200,44 +200,6 @@ func (r *Runner) Stop(gameID string) error {
 	return nil
 }
 
-// RunForeground executes a game synchronously in the foreground, returning exit code and elapsed seconds.
-// Used by the `coco-launcher run` CLI command and exported .desktop shortcuts.
-func RunForeground(game config.Game) (int, int64, error) {
-	ctx, err := sandbox.ResolveHostContext(sandbox.HostContext{})
-	if err != nil {
-		return 1, 0, err
-	}
-	if err := sandbox.PrepareHostDirs(game, ctx); err != nil {
-		return 1, 0, err
-	}
-	spec, err := sandbox.BuildCommand(game, ctx)
-	if err != nil {
-		return 1, 0, err
-	}
-
-	cmd := exec.Command(spec.Binary, spec.Args...)
-	if spec.WorkDir != "" {
-		cmd.Dir = spec.WorkDir
-	}
-	if len(spec.Env) > 0 {
-		cmd.Env = append(os.Environ(), spec.Env...)
-	}
-	cmd.Stdin = os.Stdin
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-
-	startedAt := time.Now()
-	err = cmd.Run()
-	elapsed := int64(time.Since(startedAt).Seconds())
-	if err != nil {
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			return exitErr.ExitCode(), elapsed, err
-		}
-		return 1, elapsed, err
-	}
-	return 0, elapsed, nil
-}
-
 func (r *Runner) streamPipe(gameID string, pipe io.Reader, wg *sync.WaitGroup) {
 	defer wg.Done()
 	scanner := bufio.NewScanner(pipe)

@@ -4,12 +4,10 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"time"
 
 	"coco-launcher/internal/app"
 	"coco-launcher/internal/config"
 	"coco-launcher/internal/desktop"
-	"coco-launcher/internal/runner"
 	"coco-launcher/internal/sandbox"
 )
 
@@ -35,7 +33,7 @@ func run(args []string) int {
 	}
 
 	if len(args) == 0 {
-		uiApp := app.New(store, cfg, games)
+		uiApp := app.New(store, cfg, games, "")
 		if err := uiApp.Run(); err != nil {
 			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
 			return 1
@@ -54,15 +52,12 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "coco-launcher: game %q not found\n", strings.Join(args[1:], " "))
 			return 1
 		}
-		code, elapsed, runErr := runner.RunForeground(game)
-		updatePlayStats(store, games, game.ID, elapsed)
-		if runErr != nil && code == 0 {
-			code = 1
+		uiApp := app.New(store, cfg, games, game.ID)
+		if err := uiApp.Run(); err != nil {
+			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
+			return 1
 		}
-		if runErr != nil {
-			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", runErr)
-		}
-		return code
+		return 0
 
 	case "cmd":
 		if len(args) < 2 {
@@ -111,7 +106,7 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "coco-launcher: game %q not found\n", strings.Join(args[1:], " "))
 			return 1
 		}
-		outPath, err := desktop.ExportToApplications(game, desktop.ResolveLauncherBinary())
+		outPath, err := desktop.ExportToApplications(game)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
 			return 1
@@ -130,27 +125,13 @@ func run(args []string) int {
 	}
 }
 
-func updatePlayStats(store *config.Store, games []config.Game, gameID string, elapsedSeconds int64) {
-	now := time.Now()
-	for i := range games {
-		if games[i].ID == gameID {
-			games[i].LastPlayedAt = now
-			if elapsedSeconds > 0 {
-				games[i].PlayTimeSeconds += elapsedSeconds
-			}
-			_ = store.SaveGames(games)
-			return
-		}
-	}
-}
-
 func printUsage() {
 	fmt.Print(`Coco (coco-launcher) - Lightweight umu-launcher GUI & CLI with bubblewrap sandboxing
 
 Usage:
   coco-launcher                              Launch Coco native GUI
   coco-launcher list                         List configured games
-  coco-launcher run <game-id-or-name>        Run a configured game directly
+  coco-launcher run <game-id-or-name>        Launch Coco GUI and start a configured game
   coco-launcher cmd <game-id-or-name>        Print the resolved launch command
   coco-launcher export-desktop <id-or-name>  Export a .desktop shortcut to ~/.local/share/applications
 `)

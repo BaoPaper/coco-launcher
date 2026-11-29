@@ -10,12 +10,11 @@ import (
 	"coco-launcher/internal/config"
 )
 
+const launcherBinary = "coco-launcher"
+
 // RenderDesktopEntry generates the XDG .desktop file content for a game.
-func RenderDesktopEntry(game config.Game, launcherBin string) string {
-	if strings.TrimSpace(launcherBin) == "" {
-		launcherBin = "coco-launcher"
-	}
-	execLine := fmt.Sprintf("%s run %s", quoteExecArg(launcherBin), quoteExecArg(game.ID))
+func RenderDesktopEntry(game config.Game) string {
+	execLine := fmt.Sprintf("%s run %s", launcherBinary, quoteExecArg(game.ID))
 	comment := fmt.Sprintf("Launch %s via Coco", game.Name)
 	if game.Sandbox.Enabled {
 		comment += " (bubblewrap sandbox)"
@@ -68,13 +67,13 @@ func DefaultFileName(game config.Game) string {
 
 // ExportToApplications writes the .desktop file into ~/.local/share/applications
 // and refreshes the desktop database best-effort.
-func ExportToApplications(game config.Game, launcherBin string) (string, error) {
+func ExportToApplications(game config.Game) (string, error) {
 	dir, err := DefaultApplicationsDir()
 	if err != nil {
 		return "", err
 	}
 	target := filepath.Join(dir, DefaultFileName(game))
-	if err := ExportToFile(game, launcherBin, target); err != nil {
+	if err := ExportToFile(game, target); err != nil {
 		return "", err
 	}
 	if updater, err := exec.LookPath("update-desktop-database"); err == nil {
@@ -84,7 +83,7 @@ func ExportToApplications(game config.Game, launcherBin string) (string, error) 
 }
 
 // ExportToFile writes the .desktop entry to an explicit destination path.
-func ExportToFile(game config.Game, launcherBin, destPath string) error {
+func ExportToFile(game config.Game, destPath string) error {
 	if strings.TrimSpace(game.ID) == "" {
 		return fmt.Errorf("game ID is required")
 	}
@@ -94,22 +93,11 @@ func ExportToFile(game config.Game, launcherBin, destPath string) error {
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return fmt.Errorf("create destination directory: %w", err)
 	}
-	content := RenderDesktopEntry(game, launcherBin)
+	content := RenderDesktopEntry(game)
 	if err := os.WriteFile(destPath, []byte(content), 0o755); err != nil {
 		return fmt.Errorf("write desktop file %s: %w", destPath, err)
 	}
 	return nil
-}
-
-// ResolveLauncherBinary returns the current executable path, falling back to "coco-launcher".
-func ResolveLauncherBinary() string {
-	if exe, err := os.Executable(); err == nil && exe != "" {
-		if resolved, err := filepath.EvalSymlinks(exe); err == nil && resolved != "" {
-			return resolved
-		}
-		return exe
-	}
-	return "coco-launcher"
 }
 
 func sanitizeDesktopValue(s string) string {

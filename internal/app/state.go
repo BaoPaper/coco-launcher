@@ -62,22 +62,27 @@ type State struct {
 	previewCmd      string
 	previewErr      string
 	confirmDelete   bool
+	pendingLaunchID string
 	pendingToast    string
 	pendingToastErr bool
 }
 
 // New initializes application state from persisted store and discovered Protons.
-func New(store *config.Store, cfg config.AppConfig, games []config.Game) *State {
+// If launchGameID is non-empty, that game is selected and launched once the window is ready.
+func New(store *config.Store, cfg config.AppConfig, games []config.Game, launchGameID string) *State {
 	appSVG, _ := ui.ParseSVG(assets.AppIconSVG)
 	s := &State{
-		store:        store,
-		cfg:          cfg,
-		games:        games,
-		appSVG:       appSVG,
-		iconCache:    make(map[string]*ui.Bitmap),
-		sidebarWidth: 245,
+		store:           store,
+		cfg:             cfg,
+		games:           games,
+		appSVG:          appSVG,
+		iconCache:       make(map[string]*ui.Bitmap),
+		sidebarWidth:    245,
+		pendingLaunchID: strings.TrimSpace(launchGameID),
 	}
-	if len(games) > 0 {
+	if s.pendingLaunchID != "" {
+		s.selectedID = s.pendingLaunchID
+	} else if len(games) > 0 {
 		s.selectedID = games[0].ID
 	}
 	s.runner = runner.New(
@@ -109,7 +114,15 @@ func New(store *config.Store, cfg config.AppConfig, games []config.Game) *State 
 }
 
 // Run starts the mygo application event loop and opens the main window.
+// If another Coco instance is already running, this call forwards CLI args to it and exits.
 func (s *State) Run() error {
+	mygo.App.SetName("coco-launcher")
+	if !mygo.App.RequestSingleInstanceLock() {
+		return nil
+	}
+	mygo.App.OnSecondInstance(func(args []string, _ string) {
+		s.handleSecondInstance(args)
+	})
 	mygo.App.WhenReady(func() {
 		s.win = mygo.NewWindow(mygo.WindowOptions{
 			Title:     "Coco",
@@ -121,8 +134,54 @@ func (s *State) Run() error {
 		})
 		_ = s.win.SetIcon(assets.AppIconPNG)
 		s.backfillMissingIcons()
+		if s.pendingLaunchID != "" {
+			id := s.pendingLaunchID
+			s.pendingLaunchID = ""
+			s.launchGameByQuery(id)
+		}
 	})
 	return mygo.App.Run()
+}
+
+func (s *State) handleSecondInstance(args []string) {
+	if s.win != nil {
+		s.win.Restore()
+		s.win.Show()
+		s.win.Focus()
+	}
+	if len(args) >= 2 && args[0] == "run" {
+		s.launchGameByQuery(strings.Join(args[1:], " "))
+	}
+	if s.win != nil {
+		s.win.Invalidate()
+	}
+}
+
+func (s *State) gameByQuery(query string) *config.Game {
+	match, ok := config.FindGame(s.games, query)
+	if !ok {
+		return nil
+	}
+	for i := range s.games {
+		if s.games[i].ID == match.ID {
+			return &s.games[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) launchGameByQuery(query string) {
+	g := s.gameByQuery(query)
+	if g == nil {
+		s.notifyErr(fmt.Sprintf("未找到游戏: %s", query))
+		return
+	}
+	s.selectedID = g.ID
+	if s.runner.IsRunning(g.ID) {
+		s.notify(fmt.Sprintf("%s 正在运行中", g.Name))
+		return
+	}
+	s.launchGame(g)
 }
 
 func (s *State) preloadIcons() {
@@ -436,7 +495,7 @@ func (s *State) exportDesktop(g *config.Game) {
 	if g == nil {
 		return
 	}
-	outPath, err := desktop.ExportToApplications(*g, desktop.ResolveLauncherBinary())
+	outPath, err := desktop.ExportToApplications(*g)
 	if err != nil {
 		s.notifyErr(fmt.Sprintf("导出 .desktop 失败: %v", err))
 		return
