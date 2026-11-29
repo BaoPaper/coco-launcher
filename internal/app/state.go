@@ -1,0 +1,571 @@
+package app
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
+
+	"coco-launcher/internal/config"
+	"coco-launcher/internal/desktop"
+	"coco-launcher/internal/icon"
+	"coco-launcher/internal/proton"
+	"coco-launcher/internal/runner"
+	"coco-launcher/internal/sandbox"
+)
+
+const customProtonLabel = "自定义路径..."
+
+// State holds the native UI application state.
+type State struct {
+	store *config.Store
+	cfg   config.AppConfig
+	games []config.Game
+
+	protons   []proton.Installation
+	runner    *runner.Runner
+	win       *mygo.Window
+	iconCache map[string]*ui.Bitmap
+
+	// Navigation & layout state.
+	selectedID   string
+	searchQuery  string
+	sidebarWidth float32
+	listScroll   ui.ScrollState
+	detailScroll ui.ScrollState
+	logScroll    ui.ScrollState
+	editScroll   ui.ScrollState
+	cfgScroll    ui.ScrollState
+
+	// Edit game modal state (edits a draft copy until Save).
+	editOpen         bool
+	editIsNew        bool
+	editShowAdvanced bool
+	draft            config.Game
+
+	// Global settings modal state.
+	settingsOpen bool
+	draftCfg     config.AppConfig
+	newScanDir   string
+
+	// Auxiliary modals & alerts.
+	logsOpen        bool
+	previewOpen     bool
+	previewCmd      string
+	previewErr      string
+	confirmDelete   bool
+	pendingToast    string
+	pendingToastErr bool
+}
+
+// New initializes application state from persisted store and discovered Protons.
+func New(store *config.Store, cfg config.AppConfig, games []config.Game) *State {
+	s := &State{
+		store:        store,
+		cfg:          cfg,
+		games:        games,
+		iconCache:    make(map[string]*ui.Bitmap),
+		sidebarWidth: 245,
+	}
+	if len(games) > 0 {
+		s.selectedID = games[0].ID
+	}
+	s.runner = runner.New(
+		func() {
+			if s.win != nil {
+				s.win.Invalidate()
+			}
+		},
+		func(gameID string, elapsedSeconds int64) {
+			if s.win == nil {
+				return
+			}
+			s.win.Update(func() {
+				for i := range s.games {
+					if s.games[i].ID == gameID {
+						if elapsedSeconds > 0 {
+							s.games[i].PlayTimeSeconds += elapsedSeconds
+						}
+						_ = s.store.SaveGames(s.games)
+						break
+					}
+				}
+			})
+		},
+	)
+	s.rescanProtons()
+	s.preloadIcons()
+	return s
+}
+
+// Run starts the mygo application event loop and opens the main window.
+func (s *State) Run() error {
+	mygo.App.WhenReady(func() {
+		s.win = mygo.NewWindow(mygo.WindowOptions{
+			Title:     "Coco",
+			Width:     940,
+			Height:    640,
+			MinWidth:  760,
+			MinHeight: 500,
+			Content:   ui.View(s.view),
+		})
+		s.backfillMissingIcons()
+	})
+	return mygo.App.Run()
+}
+
+func (s *State) preloadIcons() {
+	for _, g := range s.games {
+		if g.IconPath != "" {
+			s.loadBitmap(g.IconPath)
+		}
+	}
+}
+
+func (s *State) loadBitmap(path string) *ui.Bitmap {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return nil
+	}
+	if bmp, ok := s.iconCache[p]; ok {
+		return bmp
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
+	bmp, err := ui.DecodeBitmap(data)
+	if err != nil {
+		return nil
+	}
+	s.iconCache[p] = bmp
+	return bmp
+}
+
+func (s *State) iconForGame(g config.Game) *ui.Bitmap {
+	if g.IconPath == "" {
+		return nil
+	}
+	return s.loadBitmap(g.IconPath)
+}
+
+func (s *State) backfillMissingIcons() {
+	type job struct {
+		id      string
+		exePath string
+	}
+	var jobs []job
+	for _, g := range s.games {
+		if strings.TrimSpace(g.ExePath) != "" && !icon.IsValidImageFile(g.IconPath) {
+			jobs = append(jobs, job{id: g.ID, exePath: g.ExePath})
+		}
+	}
+	if len(jobs) == 0 {
+		return
+	}
+	iconsDir := icon.DefaultIconsDir(s.store.Dir)
+	go func() {
+		for _, j := range jobs {
+			dest := filepath.Join(iconsDir, j.id+".png")
+			if err := icon.ExtractToPNG(j.exePath, dest); err != nil {
+				continue
+			}
+			if s.win != nil {
+				destCopy := dest
+				idCopy := j.id
+				s.win.Update(func() {
+					for i := range s.games {
+						if s.games[i].ID == idCopy {
+							s.games[i].IconPath = destCopy
+							delete(s.iconCache, destCopy)
+							s.loadBitmap(destCopy)
+							_ = s.store.SaveGames(s.games)
+							break
+						}
+					}
+				})
+			}
+		}
+	}()
+}
+
+func (s *State) extractIconForDraft(exePath string, silent bool) {
+	exe := strings.TrimSpace(exePath)
+	if exe == "" {
+		if !silent {
+			s.notifyErr("请先填写或选择可执行文件 (.exe)")
+		}
+		return
+	}
+	dest := filepath.Join(icon.DefaultIconsDir(s.store.Dir), s.draft.ID+".png")
+	go func() {
+		err := icon.ExtractToPNG(exe, dest)
+		if s.win == nil {
+			return
+		}
+		s.win.Update(func() {
+			if err != nil {
+				if !silent {
+					s.notifyErr(fmt.Sprintf("提取图标失败: %v", err))
+				}
+				return
+			}
+			s.draft.IconPath = dest
+			delete(s.iconCache, dest)
+			s.loadBitmap(dest)
+			if !silent {
+				s.notify("已从可执行文件提取图标")
+			}
+		})
+	}()
+}
+
+func (s *State) rescanProtons() {
+	s.protons = proton.Discover(s.cfg.ProtonSearchDirs...)
+	if s.cfg.DefaultProtonPath == "" && len(s.protons) > 0 {
+		s.cfg.DefaultProtonPath = s.protons[0].Path
+	}
+}
+
+func (s *State) selectedGame() *config.Game {
+	for i := range s.games {
+		if s.games[i].ID == s.selectedID {
+			return &s.games[i]
+		}
+	}
+	return nil
+}
+
+func (s *State) openAddGame() {
+	name := "新游戏"
+	id := config.NextID(s.games, name)
+	s.draft = config.NewDefaultGame(s.cfg, id, name)
+	s.editIsNew = true
+	s.editShowAdvanced = false
+	s.editOpen = true
+}
+
+func (s *State) openEditGame(g *config.Game) {
+	if g == nil {
+		return
+	}
+	s.draft = *g
+	s.editIsNew = false
+	s.editShowAdvanced = false
+	s.editOpen = true
+}
+
+func (s *State) saveDraftGame() {
+	if strings.TrimSpace(s.draft.Name) == "" {
+		s.draft.Name = "未命名游戏"
+	}
+	if s.editIsNew {
+		// Recompute a cleaner ID/prefix from final name if still using the placeholder ID.
+		newID := config.NextID(s.games, s.draft.Name)
+		oldAutoPrefix := ""
+		if s.cfg.DefaultPrefixDir != "" {
+			oldAutoPrefix = filepath.Join(s.cfg.DefaultPrefixDir, config.Slugify("新游戏"))
+		}
+		if s.draft.IconPath == filepath.Join(icon.DefaultIconsDir(s.store.Dir), s.draft.ID+".png") && newID != s.draft.ID {
+			newIcon := filepath.Join(icon.DefaultIconsDir(s.store.Dir), newID+".png")
+			if err := os.Rename(s.draft.IconPath, newIcon); err == nil {
+				delete(s.iconCache, s.draft.IconPath)
+				s.draft.IconPath = newIcon
+				s.loadBitmap(newIcon)
+			}
+		}
+		if s.cfg.DefaultPrefixDir != "" && s.draft.PrefixPath == oldAutoPrefix {
+			s.draft.PrefixPath = filepath.Join(s.cfg.DefaultPrefixDir, config.Slugify(s.draft.Name))
+		}
+		s.draft.ID = newID
+		s.games = append(s.games, s.draft)
+		s.selectedID = s.draft.ID
+	} else {
+		for i := range s.games {
+			if s.games[i].ID == s.draft.ID {
+				// Preserve live playtime stats updated in background while modal was open.
+				s.draft.PlayTimeSeconds = s.games[i].PlayTimeSeconds
+				s.draft.LastPlayedAt = s.games[i].LastPlayedAt
+				s.games[i] = s.draft
+				break
+			}
+		}
+	}
+	if err := s.store.SaveGames(s.games); err != nil {
+		s.notifyErr(fmt.Sprintf("保存失败: %v", err))
+		return
+	}
+	s.editOpen = false
+	s.notify("配置已保存")
+}
+
+func (s *State) openSettings() {
+	s.draftCfg = s.cfg
+	s.draftCfg.ProtonSearchDirs = append([]string(nil), s.cfg.ProtonSearchDirs...)
+	s.newScanDir = ""
+	s.settingsOpen = true
+}
+
+func (s *State) saveSettings() {
+	s.cfg = s.draftCfg
+	if err := s.store.SaveConfig(s.cfg); err != nil {
+		s.notifyErr(fmt.Sprintf("保存设置失败: %v", err))
+		return
+	}
+	s.rescanProtons()
+	s.settingsOpen = false
+	s.notify("全局设置已保存")
+}
+
+func (s *State) deleteSelectedGame() {
+	if s.selectedID == "" {
+		return
+	}
+	if s.runner.IsRunning(s.selectedID) {
+		_ = s.runner.Stop(s.selectedID)
+	}
+	idx := -1
+	for i := range s.games {
+		if s.games[i].ID == s.selectedID {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return
+	}
+	name := s.games[idx].Name
+	s.games = append(s.games[:idx], s.games[idx+1:]...)
+	if len(s.games) > 0 {
+		next := idx
+		if next >= len(s.games) {
+			next = len(s.games) - 1
+		}
+		s.selectedID = s.games[next].ID
+	} else {
+		s.selectedID = ""
+	}
+	_ = s.store.SaveGames(s.games)
+	s.editOpen = false
+	s.notify(fmt.Sprintf("已移除 %s", name))
+}
+
+func (s *State) launchGame(g *config.Game, targetArgs ...string) {
+	if g == nil {
+		return
+	}
+	if len(targetArgs) == 0 {
+		g.LastPlayedAt = time.Now()
+		_ = s.store.SaveGames(s.games)
+	}
+	if err := s.runner.Launch(*g, targetArgs...); err != nil {
+		s.notifyErr(fmt.Sprintf("启动失败: %v", err))
+		return
+	}
+	if len(targetArgs) > 0 {
+		s.notify(fmt.Sprintf("已启动 %s (%s)", g.Name, strings.Join(targetArgs, " ")))
+	} else {
+		s.notify(fmt.Sprintf("正在启动 %s", g.Name))
+	}
+}
+
+func (s *State) stopGame(g *config.Game) {
+	if g == nil {
+		return
+	}
+	if err := s.runner.Stop(g.ID); err != nil {
+		s.notifyErr(fmt.Sprintf("停止失败: %v", err))
+		return
+	}
+	s.notify(fmt.Sprintf("正在停止 %s...", g.Name))
+}
+
+func (s *State) openPreview(g *config.Game) {
+	if g == nil {
+		return
+	}
+	ctx, err := sandbox.ResolveHostContext(sandbox.HostContext{})
+	if err != nil {
+		s.previewCmd = ""
+		s.previewErr = err.Error()
+		s.previewOpen = true
+		return
+	}
+	spec, err := sandbox.BuildCommand(*g, ctx)
+	if err != nil {
+		s.previewCmd = ""
+		s.previewErr = err.Error()
+	} else {
+		s.previewCmd = sandbox.FormatShellCommand(spec)
+		s.previewErr = ""
+	}
+	s.previewOpen = true
+}
+
+func (s *State) exportDesktop(g *config.Game) {
+	if g == nil {
+		return
+	}
+	outPath, err := desktop.ExportToApplications(*g, desktop.ResolveLauncherBinary())
+	if err != nil {
+		s.notifyErr(fmt.Sprintf("导出 .desktop 失败: %v", err))
+		return
+	}
+	s.notify(fmt.Sprintf("已导出到 %s", outPath))
+}
+
+func (s *State) createDraftPrefixDir() {
+	p := strings.TrimSpace(s.draft.PrefixPath)
+	if p == "" {
+		if s.cfg.DefaultPrefixDir != "" {
+			p = filepath.Join(s.cfg.DefaultPrefixDir, config.Slugify(s.draft.Name))
+			s.draft.PrefixPath = p
+		} else {
+			s.notifyErr("请先填写前缀 (WINEPREFIX) 路径")
+			return
+		}
+	}
+	if err := os.MkdirAll(p, 0o755); err != nil {
+		s.notifyErr(fmt.Sprintf("创建前缀目录失败: %v", err))
+		return
+	}
+	if err := sandbox.EnsurePrefixUserDirs(p); err != nil {
+		s.notifyErr(fmt.Sprintf("初始化前缀用户目录失败: %v", err))
+		return
+	}
+	s.notify("前缀目录已创建")
+}
+
+func (s *State) openInFileManager(path string) {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		s.notifyErr("路径为空")
+		return
+	}
+	if _, err := os.Stat(p); err != nil {
+		s.notifyErr(fmt.Sprintf("路径不存在: %s", p))
+		return
+	}
+	if err := exec.Command("xdg-open", p).Start(); err != nil {
+		s.notifyErr(fmt.Sprintf("无法打开目录: %v", err))
+	}
+}
+
+func (s *State) copyToClipboard(text, successMsg string) {
+	go func() {
+		err := mygo.Clipboard.Write(transfer.TextData(text))
+		if s.win != nil {
+			s.win.Update(func() {
+				if err != nil {
+					s.notifyErr(fmt.Sprintf("复制失败: %v", err))
+				} else {
+					s.notify(successMsg)
+				}
+			})
+		}
+	}()
+}
+
+func (s *State) pickFile(title, defaultPath string, filters []mygo.FileFilter, apply func(path string)) {
+	def := resolveExistingDefault(defaultPath)
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:          s.win,
+			Title:           title,
+			DefaultPath:     def,
+			Filters:         filters,
+			ShowHiddenFiles: true,
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		if s.win != nil {
+			s.win.Update(func() {
+				apply(paths[0])
+			})
+		}
+	}()
+}
+
+func (s *State) pickDir(title, defaultPath string, apply func(path string)) {
+	def := resolveExistingDefault(defaultPath)
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{
+			Parent:            s.win,
+			Title:             title,
+			DefaultPath:       def,
+			Directory:         true,
+			ShowHiddenFiles:   true,
+			CreateDirectories: true,
+		})
+		if err != nil || len(paths) == 0 {
+			return
+		}
+		if s.win != nil {
+			s.win.Update(func() {
+				apply(paths[0])
+			})
+		}
+	}()
+}
+
+func resolveExistingDefault(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		home, _ := os.UserHomeDir()
+		return home
+	}
+	if _, err := os.Stat(p); err == nil {
+		return p
+	}
+	parent := filepath.Dir(p)
+	if _, err := os.Stat(parent); err == nil {
+		return parent
+	}
+	home, _ := os.UserHomeDir()
+	return home
+}
+
+func (s *State) notify(msg string) {
+	s.pendingToast = msg
+	s.pendingToastErr = false
+}
+
+func (s *State) notifyErr(msg string) {
+	s.pendingToast = msg
+	s.pendingToastErr = true
+}
+
+func (s *State) protonOptions() []string {
+	opts := make([]string, 0, len(s.protons)+1)
+	for _, p := range s.protons {
+		opts = append(opts, p.Name)
+	}
+	opts = append(opts, customProtonLabel)
+	return opts
+}
+
+func (s *State) protonLabelForPath(path string) string {
+	clean := filepath.Clean(strings.TrimSpace(path))
+	for _, p := range s.protons {
+		if filepath.Clean(p.Path) == clean {
+			return p.Name
+		}
+	}
+	return customProtonLabel
+}
+
+func (s *State) protonPathForLabel(label string) (string, bool) {
+	for _, p := range s.protons {
+		if p.Name == label {
+			return p.Path, true
+		}
+	}
+	return "", false
+}

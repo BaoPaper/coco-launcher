@@ -1,0 +1,92 @@
+{
+  description = "Coco - Lightweight umu-launcher game launcher with bubblewrap sandboxing built with mygo";
+
+  inputs = {
+    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
+  };
+
+  outputs = { self, nixpkgs }:
+    let
+      systems = [ "x86_64-linux" "aarch64-linux" ];
+      forAllSystems = f: nixpkgs.lib.genAttrs systems (system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+          runtimeLibs = with pkgs; [
+            gtk3
+            glib
+            gdk-pixbuf
+            cairo
+            pango
+            libepoxy
+            libGL
+            libglvnd
+            libx11
+            libxcursor
+            libxi
+            libxrandr
+            wayland
+            libxkbcommon
+          ];
+          gsettingsDataDirs = pkgs.lib.concatStringsSep ":" [
+            "${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}"
+            "${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}"
+            "${pkgs.adwaita-icon-theme}/share"
+            "${pkgs.hicolor-icon-theme}/share"
+            "${pkgs.shared-mime-info}/share"
+          ];
+        in
+        f { inherit pkgs runtimeLibs gsettingsDataDirs; });
+    in
+    {
+      devShells = forAllSystems ({ pkgs, runtimeLibs, gsettingsDataDirs }: {
+        default = pkgs.mkShell {
+          packages = with pkgs; [
+            go
+            gopls
+            umu-launcher
+            bubblewrap
+            pkg-config
+            makeWrapper
+            gtk3
+            gsettings-desktop-schemas
+            adwaita-icon-theme
+            hicolor-icon-theme
+            shared-mime-info
+          ];
+
+          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
+
+          shellHook = ''
+            export XDG_DATA_DIRS="${gsettingsDataDirs}:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
+          '';
+        };
+      });
+
+      packages = forAllSystems ({ pkgs, runtimeLibs, gsettingsDataDirs }: {
+        default = pkgs.buildGoModule {
+          pname = "coco-launcher";
+          version = "0.1.0";
+          src = ./.;
+          subPackages = [ "cmd/coco-launcher" ];
+          env.CGO_ENABLED = "0";
+          vendorHash = "sha256-97uPfYFn23ckG/IjqqdV5K2jcV4I6Zl01hgsYOxM9r8=";
+
+          nativeBuildInputs = [ pkgs.makeWrapper ];
+
+          postInstall = ''
+            wrapProgram $out/bin/coco-launcher \
+              --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.umu-launcher pkgs.bubblewrap ]} \
+              --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
+              --prefix XDG_DATA_DIRS : ${pkgs.lib.escapeShellArg gsettingsDataDirs}
+          '';
+        };
+      });
+
+      apps = forAllSystems ({ pkgs, ... }: {
+        default = {
+          type = "app";
+          program = "${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/coco-launcher";
+        };
+      });
+    };
+}

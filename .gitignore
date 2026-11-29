@@ -1,0 +1,7 @@
+# Build & runtime outputs
+/coco-launcher
+/result
+/result-*
+
+# Direnv
+/.direnv/

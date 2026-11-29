@@ -1,0 +1,112 @@
+package proton
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+)
+
+// Installation describes a discovered local Proton directory.
+type Installation struct {
+	Name string
+	Path string
+}
+
+// DefaultSearchDirs returns standard Linux compatibility tool directories.
+func DefaultSearchDirs() []string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return nil
+	}
+	var dirs []string
+	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
+		dirs = append(dirs, filepath.Join(xdg, "Steam", "compatibilitytools.d"))
+	}
+	dirs = append(dirs,
+		filepath.Join(home, ".local", "share", "Steam", "compatibilitytools.d"),
+		filepath.Join(home, ".steam", "root", "compatibilitytools.d"),
+		filepath.Join(home, ".steam", "steam", "compatibilitytools.d"),
+	)
+	return dedupePaths(dirs)
+}
+
+// Discover scans default and extra search directories for valid Proton builds.
+func Discover(extraDirs ...string) []Installation {
+	searchDirs := append(DefaultSearchDirs(), extraDirs...)
+	searchDirs = dedupePaths(searchDirs)
+
+	seen := make(map[string]struct{})
+	var out []Installation
+	for _, dir := range searchDirs {
+		entries, err := os.ReadDir(dir)
+		if err != nil {
+			continue
+		}
+		for _, entry := range entries {
+			if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
+				continue
+			}
+			full := filepath.Join(dir, entry.Name())
+			resolved, err := filepath.EvalSymlinks(full)
+			if err != nil {
+				resolved = full
+			}
+			if _, ok := seen[resolved]; ok {
+				continue
+			}
+			if Validate(full) == nil {
+				seen[resolved] = struct{}{}
+				out = append(out, Installation{
+					Name: entry.Name(),
+					Path: full,
+				})
+			}
+		}
+	}
+
+	sort.Slice(out, func(i, j int) bool {
+		return strings.ToLower(out[i].Name) < strings.ToLower(out[j].Name)
+	})
+	return out
+}
+
+// Validate verifies that dir points to a Proton installation containing a proton script.
+func Validate(dir string) error {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return fmt.Errorf("proton path is empty")
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return fmt.Errorf("stat proton dir: %w", err)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("proton path %q is not a directory", dir)
+	}
+	protonScript := filepath.Join(dir, "proton")
+	sInfo, err := os.Stat(protonScript)
+	if err != nil || sInfo.IsDir() {
+		return fmt.Errorf("missing 'proton' executable in %q", dir)
+	}
+	return nil
+}
+
+func dedupePaths(paths []string) []string {
+	seen := make(map[string]struct{}, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		clean := filepath.Clean(p)
+		if _, ok := seen[clean]; ok {
+			continue
+		}
+		seen[clean] = struct{}{}
+		out = append(out, clean)
+	}
+	return out
+}
