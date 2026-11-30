@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 	"unicode"
@@ -55,6 +54,7 @@ type AppConfig struct {
 	ProtonSearchDirs  []string       `json:"proton_search_dirs,omitempty"`
 	AutoUpdateProton  bool           `json:"auto_update_proton"`
 	DefaultSandbox    sandbox.Config `json:"default_sandbox"`
+	GameSort          string         `json:"game_sort,omitempty"`
 }
 
 // Store manages persisted application settings and game entries.
@@ -106,6 +106,7 @@ func DefaultAppConfig() AppConfig {
 			Enabled: true,
 			Level:   sandbox.LevelBalanced,
 		},
+		GameSort: SortName,
 	}
 }
 
@@ -162,6 +163,7 @@ func (s *Store) LoadConfig() (AppConfig, error) {
 	if cfg.DefaultPrefixDir == "" {
 		cfg.DefaultPrefixDir = DefaultPrefixRoot()
 	}
+	cfg.GameSort = cfg.EffectiveGameSort()
 	return cfg, nil
 }
 
@@ -183,15 +185,7 @@ func (s *Store) LoadGames() ([]Game, error) {
 	if err := json.Unmarshal(data, &games); err != nil {
 		return nil, fmt.Errorf("parse games: %w", err)
 	}
-	SortGames(games)
 	return games, nil
-}
-
-// SortGames sorts game entries alphabetically by display name.
-func SortGames(games []Game) {
-	sort.SliceStable(games, func(i, j int) bool {
-		return strings.ToLower(games[i].Name) < strings.ToLower(games[j].Name)
-	})
 }
 
 // SaveGames atomically writes all game entries.

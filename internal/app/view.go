@@ -66,15 +66,45 @@ func (s *State) sidebarView(c *ui.Context) {
 
 		ui.Divider(c)
 
-		ui.Scroll(c).TrackScroll(&s.listScroll).Grow(1).Padding(8).Gap(4).Children(func() {
-			q := strings.ToLower(strings.TrimSpace(s.searchQuery))
-			shown := 0
-			for i := range s.games {
-				g := s.games[i]
-				if q != "" && !strings.Contains(strings.ToLower(g.Name), q) && !strings.Contains(strings.ToLower(g.ID), q) {
-					continue
+		q := strings.ToLower(strings.TrimSpace(s.searchQuery))
+		visible := s.games
+		if q != "" {
+			visible = make([]config.Game, 0, len(s.games))
+			for _, g := range s.games {
+				if strings.Contains(strings.ToLower(g.Name), q) || strings.Contains(strings.ToLower(g.ID), q) {
+					visible = append(visible, g)
 				}
-				shown++
+			}
+		}
+
+		if len(visible) == 0 {
+			ui.Column(c).Grow(1).Padding(28, 16).AlignItems(ui.Center).Children(func() {
+				msg := "暂无游戏，点击右上角「+ 新增」"
+				if len(s.games) > 0 {
+					msg = "无匹配游戏"
+				}
+				ui.Text(c, msg).FontSize(12).TextColor(t.TextMuted)
+			})
+		} else {
+			canReorder := s.cfg.EffectiveGameSort() == config.SortCustom && q == ""
+			s.listState.Key = func(i int) any {
+				if i < 0 || i >= len(visible) {
+					return nil
+				}
+				return visible[i].ID
+			}
+			if canReorder {
+				s.listState.Reorder = func(rows []int, to int) {
+					if len(rows) == 1 {
+						s.reorderGame(rows[0], to)
+					}
+				}
+			} else {
+				s.listState.Reorder = nil
+			}
+
+			ui.List(c, &s.listState, len(visible), func(i int) {
+				g := visible[i]
 				selected := g.ID == s.selectedID
 				running := s.runner.IsRunning(g.ID)
 
@@ -85,6 +115,13 @@ func (s *State) sidebarView(c *ui.Context) {
 					row.Background(ui.Transparent)
 				}
 				row.Children(func() {
+					if canReorder && s.icons.grip != nil {
+						gripColor := t.TextMuted.Alpha(0.7)
+						if selected {
+							gripColor = t.AccentText.Alpha(0.8)
+						}
+						ui.Icon(c, s.icons.grip).Size(12, 12).TextColor(gripColor)
+					}
 					s.gameIconBox(c, g, 28, 7)
 
 					ui.Text(c, fallback(g.Name, "未命名")).Grow(1).SingleLine().FontWeight(600).
@@ -105,18 +142,8 @@ func (s *State) sidebarView(c *ui.Context) {
 					s.selectedID = g.ID
 					s.detailScroll = ui.ScrollState{}
 				}
-			}
-
-			if shown == 0 {
-				ui.Column(c).Padding(20, 8).AlignItems(ui.Center).Children(func() {
-					msg := "暂无游戏，点击右上角「+ 新增」"
-					if len(s.games) > 0 {
-						msg = "无匹配游戏"
-					}
-					ui.Text(c, msg).FontSize(12).TextColor(t.TextMuted)
-				})
-			}
-		})
+			}).Grow(1).Padding(8).Gap(4)
+		}
 
 		ui.Divider(c)
 

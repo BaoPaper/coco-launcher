@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"github.com/egoist/mygo/ui"
+
+	"coco-launcher/internal/config"
 )
 
 func (s *State) settingsModalView(c *ui.Context) {
@@ -29,6 +31,25 @@ func (s *State) settingsModalView(c *ui.Context) {
 						})
 
 						s.sandboxFieldView(c, "启用沙盒隔离", "默认启用沙盒隔离", "新建游戏时默认启用沙盒隔离", &s.settings.draft.DefaultSandbox, false)
+					}).FillWidth()
+				})
+
+				ui.Column(c).FillWidth().Padding(14).Gap(10).Radius(t.Radius).Border(1, t.Border).Background(t.Surface).Children(func() {
+					ui.Text(c, "游戏列表").FontSize(13).FontWeight(600)
+					ui.Form(c, func() {
+						ui.Field(c, "排序方式", func() {
+							sortIdx := s.settings.draft.GameSortIndex()
+							sortLabels := make([]string, len(config.SortOptions))
+							for i, opt := range config.SortOptions {
+								sortLabels[i] = opt.Label
+							}
+							ui.Column(c).FillWidth().Gap(6).Children(func() {
+								if ui.Segmented(c, &sortIdx, sortLabels...).FillEqually().Changed() {
+									s.settings.draft.SetGameSortByIndex(sortIdx)
+								}
+								ui.Text(c, s.settings.draft.GameSortMeta().Description).FontSize(12).TextColor(t.TextMuted)
+							})
+						})
 					}).FillWidth()
 				})
 

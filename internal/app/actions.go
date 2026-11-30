@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,7 +105,7 @@ func (s *State) saveDraftGame() {
 		s.edit.draft.LastPlayedAt = s.games[idx].LastPlayedAt
 		s.games[idx] = s.edit.draft
 	}
-	config.SortGames(s.games)
+	config.SortGames(s.games, s.cfg.GameSort)
 	if !s.saveGames("保存游戏失败") {
 		return
 	}
@@ -116,16 +117,40 @@ func (s *State) openSettings() {
 		open:  true,
 		draft: s.cfg,
 	}
+	s.settings.draft.GameSort = s.settings.draft.EffectiveGameSort()
 	s.settings.draft.ProtonSearchDirs = append([]string(nil), s.cfg.ProtonSearchDirs...)
 }
 
 func (s *State) saveSettings() {
+	prevSort := s.cfg.EffectiveGameSort()
 	s.cfg = s.settings.draft
+	s.cfg.GameSort = s.cfg.EffectiveGameSort()
 	if !s.saveConfig("保存设置失败") {
 		return
 	}
+	if s.cfg.GameSort != prevSort {
+		config.SortGames(s.games, s.cfg.GameSort)
+		if len(s.games) > 0 {
+			s.saveGames("保存排序失败")
+		}
+	}
 	s.rescanProtons()
 	s.settings.open = false
+}
+
+func (s *State) reorderGame(from, to int) {
+	if from < 0 || from >= len(s.games) || to < 0 || to > len(s.games) || to == from || to == from+1 {
+		return
+	}
+	item := s.games[from]
+	rest := make([]config.Game, 0, len(s.games)-1)
+	rest = append(rest, s.games[:from]...)
+	rest = append(rest, s.games[from+1:]...)
+	if to > from {
+		to--
+	}
+	s.games = slices.Insert(rest, to, item)
+	s.saveGames("保存自定义排序失败")
 }
 
 func (s *State) deleteSelectedGame() {
@@ -167,7 +192,12 @@ func (s *State) launchGameDirect(g *config.Game, targetArgs ...string) {
 		return
 	}
 	if len(targetArgs) == 0 {
+		gameID := g.ID
 		g.LastPlayedAt = time.Now()
+		if s.cfg.EffectiveGameSort() == config.SortLastPlayed {
+			config.SortGames(s.games, s.cfg.GameSort)
+			g = s.gameByID(gameID)
+		}
 		s.saveGames("更新游玩时间失败")
 	}
 	if err := s.runner.Launch(*g, targetArgs...); err != nil {

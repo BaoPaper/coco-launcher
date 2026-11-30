@@ -32,6 +32,7 @@ func run(args []string) int {
 		fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
 		return 1
 	}
+	config.SortGames(games, cfg.GameSort)
 
 	if len(args) == 0 {
 		applog.Infof("cli", "launching GUI")

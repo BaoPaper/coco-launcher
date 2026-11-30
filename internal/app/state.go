@@ -57,7 +57,7 @@ type State struct {
 	selectedID   string
 	searchQuery  string
 	sidebarWidth float32
-	listScroll   ui.ScrollState
+	listState    ui.ListState
 	detailScroll ui.ScrollState
 	editScroll   ui.ScrollState
 
@@ -73,6 +73,8 @@ type State struct {
 
 // New initializes application state from persisted store and discovered Protons.
 func New(store *config.Store, cfg config.AppConfig, games []config.Game, launchGameID string) *State {
+	cfg.GameSort = cfg.EffectiveGameSort()
+	config.SortGames(games, cfg.GameSort)
 	appSVG, _ := ui.ParseSVG(assets.AppIconSVG)
 	s := &State{
 		store:           store,
@@ -104,6 +106,9 @@ func New(store *config.Store, cfg config.AppConfig, games []config.Game, launchG
 				if idx := s.gameIndexByID(gameID); idx >= 0 {
 					if elapsedSeconds > 0 {
 						s.games[idx].PlayTimeSeconds += elapsedSeconds
+						if s.cfg.EffectiveGameSort() == config.SortPlayTime {
+							config.SortGames(s.games, s.cfg.GameSort)
+						}
 					}
 					s.saveGames("记录游玩时长失败")
 				}
