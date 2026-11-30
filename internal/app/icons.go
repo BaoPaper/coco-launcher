@@ -1,8 +1,19 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
+
+	"coco-launcher/internal/applog"
+	"coco-launcher/internal/config"
+	"coco-launcher/internal/icon"
 )
 
 type appIcons struct {
@@ -75,6 +86,134 @@ func loadAppIcons() appIcons {
 	ic.mCopy = menu(ic.copy)
 	ic.mTrash = menu(ic.trash)
 	return ic
+}
+
+func (s *State) preloadIcons() {
+	for _, g := range s.games {
+		if g.IconPath != "" {
+			s.loadBitmap(g.IconPath)
+		}
+	}
+}
+
+func (s *State) loadBitmap(path string) *ui.Bitmap {
+	p := strings.TrimSpace(path)
+	if p == "" {
+		return nil
+	}
+	if bmp, ok := s.iconCache[p]; ok {
+		return bmp
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return nil
+	}
+	bmp, err := ui.DecodeBitmap(data)
+	if err != nil {
+		return nil
+	}
+	s.iconCache[p] = bmp
+	return bmp
+}
+
+func (s *State) iconForGame(g config.Game) *ui.Bitmap {
+	if g.IconPath == "" {
+		return nil
+	}
+	return s.loadBitmap(g.IconPath)
+}
+
+func iconDestPath(iconsDir, exePath string) string {
+	cleanExe := filepath.Clean(strings.TrimSpace(exePath))
+	base := filepath.Base(cleanExe)
+	stem := strings.TrimSpace(strings.TrimSuffix(base, filepath.Ext(base)))
+	if stem == "" || stem == "." || stem == ".." {
+		stem = "icon"
+	}
+	sum := sha256.Sum256([]byte(cleanExe))
+	return filepath.Join(iconsDir, fmt.Sprintf("%s-%s.png", stem, hex.EncodeToString(sum[:4])))
+}
+
+func (s *State) refreshIconBitmap(dest string) {
+	delete(s.iconCache, dest)
+	s.loadBitmap(dest)
+}
+
+func (s *State) backfillMissingIcons() {
+	type job struct {
+		id      string
+		exePath string
+	}
+	var jobs []job
+	for _, g := range s.games {
+		if strings.TrimSpace(g.ExePath) != "" && !icon.IsValidImageFile(g.IconPath) {
+			jobs = append(jobs, job{id: g.ID, exePath: g.ExePath})
+		}
+	}
+	if len(jobs) == 0 {
+		return
+	}
+	iconsDir := icon.DefaultIconsDir(s.store.Dir)
+	go func() {
+		for _, j := range jobs {
+			dest := iconDestPath(iconsDir, j.exePath)
+			if err := icon.ExtractToPNG(j.exePath, dest); err != nil {
+				applog.Errorf("icon", "backfill %s failed: %v", j.id, err)
+				continue
+			}
+			if s.win != nil {
+				destCopy, idCopy := dest, j.id
+				s.win.Update(func() {
+					if g := s.gameByID(idCopy); g != nil {
+						g.IconPath = destCopy
+						s.refreshIconBitmap(destCopy)
+						s.saveGames("保存自动提取的图标失败")
+					}
+				})
+			}
+		}
+	}()
+}
+
+func (s *State) extractIconForDraft(exePath string, silent bool) {
+	exe := strings.TrimSpace(exePath)
+	if exe == "" {
+		if !silent {
+			s.notifyErr("请先填写或选择可执行文件 (.exe)")
+		}
+		return
+	}
+	dest := iconDestPath(icon.DefaultIconsDir(s.store.Dir), exe)
+	go func() {
+		err := icon.ExtractToPNG(exe, dest)
+		if s.win == nil {
+			return
+		}
+		s.win.Update(func() {
+			if err != nil {
+				applog.Errorf("icon", "extract %s failed: %v", exe, err)
+				if !silent {
+					s.notifyErr(fmt.Sprintf("提取图标失败: %v", err))
+				}
+				return
+			}
+			if s.edit.open && strings.TrimSpace(s.edit.draft.ExePath) == exe {
+				s.edit.draft.IconPath = dest
+			} else if !s.edit.open {
+				for i := range s.games {
+					if strings.TrimSpace(s.games[i].ExePath) == exe && strings.TrimSpace(s.games[i].IconPath) == "" {
+						s.games[i].IconPath = dest
+						s.saveGames("保存提取的图标失败")
+						break
+					}
+				}
+			}
+			s.refreshIconBitmap(dest)
+			if !silent {
+				s.notify("已从可执行文件提取图标")
+			}
+		})
+	}()
 }
 
 const (

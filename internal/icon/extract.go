@@ -90,7 +90,7 @@ func ExtractBestIconBytes(exePath string) ([]byte, error) {
 	}
 	rsrc := secData[baseOffset:]
 
-	groupData, err := findFirstResourceData(rsrc, sec, secData, rtGroupIcon)
+	groupData, err := findResourceData(rsrc, sec, secData, rtGroupIcon, 0, false)
 	if err != nil {
 		return nil, fmt.Errorf("find RT_GROUP_ICON: %w", err)
 	}
@@ -100,7 +100,7 @@ func ExtractBestIconBytes(exePath string) ([]byte, error) {
 		return nil, fmt.Errorf("parse RT_GROUP_ICON: %w", err)
 	}
 
-	iconData, err := findIconByID(rsrc, sec, secData, bestID)
+	iconData, err := findResourceData(rsrc, sec, secData, rtIcon, bestID, true)
 	if err != nil {
 		return nil, fmt.Errorf("find RT_ICON #%d: %w", bestID, err)
 	}
@@ -177,7 +177,7 @@ func readResourceBlob(rsrc []byte, sec *pe.Section, secData []byte, dataEntryOff
 	return out, nil
 }
 
-func findFirstResourceData(rsrc []byte, sec *pe.Section, secData []byte, resType uint32) ([]byte, error) {
+func findResourceData(rsrc []byte, sec *pe.Section, secData []byte, resType uint32, id uint16, matchID bool) ([]byte, error) {
 	level1, err := readResDirEntries(rsrc, 0)
 	if err != nil {
 		return nil, err
@@ -194,35 +194,7 @@ func findFirstResourceData(rsrc []byte, sec *pe.Section, secData []byte, resType
 			if e2.Offset&0x80000000 == 0 {
 				continue
 			}
-			level3, err := readResDirEntries(rsrc, e2.Offset&0x7fffffff)
-			if err != nil {
-				return nil, err
-			}
-			for _, e3 := range level3 {
-				if e3.Offset&0x80000000 == 0 {
-					return readResourceBlob(rsrc, sec, secData, e3.Offset)
-				}
-			}
-		}
-	}
-	return nil, errors.New("resource type not found")
-}
-
-func findIconByID(rsrc []byte, sec *pe.Section, secData []byte, id uint16) ([]byte, error) {
-	level1, err := readResDirEntries(rsrc, 0)
-	if err != nil {
-		return nil, err
-	}
-	for _, e1 := range level1 {
-		if e1.NameOrID != rtIcon || e1.Offset&0x80000000 == 0 {
-			continue
-		}
-		level2, err := readResDirEntries(rsrc, e1.Offset&0x7fffffff)
-		if err != nil {
-			return nil, err
-		}
-		for _, e2 := range level2 {
-			if e2.NameOrID != uint32(id) || e2.Offset&0x80000000 == 0 {
+			if matchID && e2.NameOrID != uint32(id) {
 				continue
 			}
 			level3, err := readResDirEntries(rsrc, e2.Offset&0x7fffffff)
@@ -236,7 +208,10 @@ func findIconByID(rsrc []byte, sec *pe.Section, secData []byte, id uint16) ([]by
 			}
 		}
 	}
-	return nil, fmt.Errorf("icon id %d not found", id)
+	if matchID {
+		return nil, fmt.Errorf("resource id %d not found", id)
+	}
+	return nil, errors.New("resource type not found")
 }
 
 func pickBestIconID(group []byte) (uint16, error) {

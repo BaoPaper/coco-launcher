@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"coco-launcher/internal/applog"
 	"coco-launcher/internal/config"
 	"coco-launcher/internal/sandbox"
 )
@@ -242,6 +243,7 @@ func (r *Runner) appendLog(gameID, line string) {
 	}
 	r.logs[gameID] = lines
 	r.mu.Unlock()
+	applog.Line("runner:"+gameID, line)
 	r.notify()
 }
 

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"coco-launcher/internal/app"
+	"coco-launcher/internal/applog"
 	"coco-launcher/internal/config"
 	"coco-launcher/internal/desktop"
 	"coco-launcher/internal/sandbox"
@@ -33,41 +34,23 @@ func run(args []string) int {
 	}
 
 	if len(args) == 0 {
-		uiApp := app.New(store, cfg, games, "")
-		if err := uiApp.Run(); err != nil {
-			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
-			return 1
-		}
-		return 0
+		applog.Infof("cli", "launching GUI")
+		return runGUI(store, cfg, games, "")
 	}
 
 	switch args[0] {
 	case "run":
-		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: coco-launcher run <game-id-or-name>")
-			return 2
+		game, code := requireGameArg(args, games, "usage: coco-launcher run <game-id-or-name>")
+		if code != 0 {
+			return code
 		}
-		game, ok := config.FindGame(games, strings.Join(args[1:], " "))
-		if !ok {
-			fmt.Fprintf(os.Stderr, "coco-launcher: game %q not found\n", strings.Join(args[1:], " "))
-			return 1
-		}
-		uiApp := app.New(store, cfg, games, game.ID)
-		if err := uiApp.Run(); err != nil {
-			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
-			return 1
-		}
-		return 0
+		applog.Infof("cli", "launching GUI for game %q (%s)", game.Name, game.ID)
+		return runGUI(store, cfg, games, game.ID)
 
 	case "cmd":
-		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: coco-launcher cmd <game-id-or-name>")
-			return 2
-		}
-		game, ok := config.FindGame(games, strings.Join(args[1:], " "))
-		if !ok {
-			fmt.Fprintf(os.Stderr, "coco-launcher: game %q not found\n", strings.Join(args[1:], " "))
-			return 1
+		game, code := requireGameArg(args, games, "usage: coco-launcher cmd <game-id-or-name>")
+		if code != 0 {
+			return code
 		}
 		ctx, err := sandbox.ResolveHostContext(sandbox.HostContext{})
 		if err != nil {
@@ -90,21 +73,16 @@ func run(args []string) int {
 		for _, g := range games {
 			mode := "direct"
 			if g.Sandbox.Enabled {
-				mode = "bwrap"
+				mode = "sandbox"
 			}
-			fmt.Printf("%-18s %-20s [%s] (%s) %s\n", g.ID, g.Name, mode, config.FormatPlayTime(g.PlayTimeSeconds), g.ExePath)
+			fmt.Printf("%-18s %-20s [%s] (%s) %s\n", g.ID, g.Name, mode, formatPlayTimeCLI(g.PlayTimeSeconds), g.ExePath)
 		}
 		return 0
 
 	case "export-desktop":
-		if len(args) < 2 {
-			fmt.Fprintln(os.Stderr, "usage: coco-launcher export-desktop <game-id-or-name>")
-			return 2
-		}
-		game, ok := config.FindGame(games, strings.Join(args[1:], " "))
-		if !ok {
-			fmt.Fprintf(os.Stderr, "coco-launcher: game %q not found\n", strings.Join(args[1:], " "))
-			return 1
+		game, code := requireGameArg(args, games, "usage: coco-launcher export-desktop <game-id-or-name>")
+		if code != 0 {
+			return code
 		}
 		outPath, err := desktop.ExportToApplications(game)
 		if err != nil {
@@ -123,6 +101,48 @@ func run(args []string) int {
 		printUsage()
 		return 2
 	}
+}
+
+func runGUI(store *config.Store, cfg config.AppConfig, games []config.Game, launchGameID string) int {
+	uiApp := app.New(store, cfg, games, launchGameID)
+	if err := uiApp.Run(); err != nil {
+		fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+func requireGameArg(args []string, games []config.Game, usage string) (config.Game, int) {
+	if len(args) < 2 {
+		fmt.Fprintln(os.Stderr, usage)
+		return config.Game{}, 2
+	}
+	query := strings.Join(args[1:], " ")
+	game, ok := config.FindGame(games, query)
+	if !ok {
+		fmt.Fprintf(os.Stderr, "coco-launcher: game %q not found\n", query)
+		return config.Game{}, 1
+	}
+	return game, 0
+}
+
+func formatPlayTimeCLI(seconds int64) string {
+	if seconds <= 0 {
+		return "never"
+	}
+	if seconds < 60 {
+		return "<1m"
+	}
+	mins := seconds / 60
+	if mins < 60 {
+		return fmt.Sprintf("%dm", mins)
+	}
+	hours := mins / 60
+	remMins := mins % 60
+	if remMins == 0 {
+		return fmt.Sprintf("%dh", hours)
+	}
+	return fmt.Sprintf("%dh%dm", hours, remMins)
 }
 
 func printUsage() {

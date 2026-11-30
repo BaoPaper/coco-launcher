@@ -73,11 +73,11 @@ func DefaultDir() (string, error) {
 
 // DefaultPrefixRoot returns the default parent directory for new Wine prefixes (~/.coco-launcher/prefixes).
 func DefaultPrefixRoot() string {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
+	dir, err := DefaultDir()
+	if err != nil {
 		return ""
 	}
-	return filepath.Join(home, ".coco-launcher", "prefixes")
+	return filepath.Join(dir, "prefixes")
 }
 
 // DefaultGamePrefix returns the default Wine prefix path for a game name under prefixRoot.
@@ -126,38 +126,6 @@ func NewDefaultGame(cfg AppConfig, id, name string) Game {
 			Level:   cfg.DefaultSandbox.EffectiveLevel(),
 		},
 	}
-}
-
-// FormatPlayTime formats total seconds into a compact human-readable duration.
-func FormatPlayTime(seconds int64) string {
-	if seconds <= 0 {
-		return "未游玩"
-	}
-	if seconds < 60 {
-		return "< 1 分钟"
-	}
-	mins := seconds / 60
-	if mins < 60 {
-		return fmt.Sprintf("%d 分钟", mins)
-	}
-	hours := mins / 60
-	remMins := mins % 60
-	if remMins == 0 {
-		return fmt.Sprintf("%d 小时", hours)
-	}
-	return fmt.Sprintf("%d 小时 %d 分钟", hours, remMins)
-}
-
-// FormatPlayTimeShort formats total seconds concisely for sidebar badges.
-func FormatPlayTimeShort(seconds int64) string {
-	if seconds < 60 {
-		return ""
-	}
-	mins := seconds / 60
-	if mins < 60 {
-		return fmt.Sprintf("%dm", mins)
-	}
-	return fmt.Sprintf("%.1fh", float64(mins)/60.0)
 }
 
 // NewStore opens or prepares a Store backed by dir.
@@ -296,13 +264,33 @@ func writeJSONAtomic(path string, v any) error {
 		return fmt.Errorf("marshal json: %w", err)
 	}
 	data = append(data, '\n')
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
-		return fmt.Errorf("write temp file %s: %w", tmp, err)
+
+	tmpFile, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create temp file: %w", err)
 	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("rename %s -> %s: %w", tmp, path, err)
+	tmpPath := tmpFile.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("write temp file %s: %w", tmpPath, err)
 	}
+	if err := tmpFile.Chmod(0o644); err != nil {
+		_ = tmpFile.Close()
+		return fmt.Errorf("chmod temp file %s: %w", tmpPath, err)
+	}
+	if err := tmpFile.Close(); err != nil {
+		return fmt.Errorf("close temp file %s: %w", tmpPath, err)
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return fmt.Errorf("rename %s -> %s: %w", tmpPath, path, err)
+	}
+	cleanup = false
 	return nil
 }
