@@ -20,8 +20,6 @@ import (
 	"coco-launcher/internal/sandbox"
 )
 
-const customProtonLabel = "自定义路径..."
-
 // State holds the native UI application state.
 type State struct {
 	store *config.Store
@@ -316,10 +314,30 @@ func (s *State) extractIconForDraft(exePath string, silent bool) {
 }
 
 func (s *State) rescanProtons() {
-	s.protons = proton.Discover(s.cfg.ProtonSearchDirs...)
+	s.rescanProtonsWith(s.cfg.ProtonSearchDirs...)
 	if s.cfg.DefaultProtonPath == "" && len(s.protons) > 0 {
 		s.cfg.DefaultProtonPath = s.protons[0].Path
 	}
+}
+
+func (s *State) rescanProtonsWith(extraDirs ...string) {
+	s.protons = proton.Discover(extraDirs...)
+}
+
+func (s *State) addDraftSearchDir(raw string) {
+	p := strings.TrimSpace(raw)
+	if p == "" {
+		return
+	}
+	clean := filepath.Clean(p)
+	for _, existing := range s.draftCfg.ProtonSearchDirs {
+		if filepath.Clean(existing) == clean {
+			s.rescanProtonsWith(s.draftCfg.ProtonSearchDirs...)
+			return
+		}
+	}
+	s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs, clean)
+	s.rescanProtonsWith(s.draftCfg.ProtonSearchDirs...)
 }
 
 func (s *State) selectedGame() *config.Game {
@@ -626,22 +644,25 @@ func (s *State) notifyErr(msg string) {
 }
 
 func (s *State) protonOptions() []string {
-	opts := make([]string, 0, len(s.protons)+1)
+	opts := make([]string, 0, len(s.protons))
 	for _, p := range s.protons {
 		opts = append(opts, p.Name)
 	}
-	opts = append(opts, customProtonLabel)
 	return opts
 }
 
 func (s *State) protonLabelForPath(path string) string {
-	clean := filepath.Clean(strings.TrimSpace(path))
+	trimmed := strings.TrimSpace(path)
+	if trimmed == "" {
+		return "未选择"
+	}
+	clean := filepath.Clean(trimmed)
 	for _, p := range s.protons {
 		if filepath.Clean(p.Path) == clean {
 			return p.Name
 		}
 	}
-	return customProtonLabel
+	return filepath.Base(clean)
 }
 
 func (s *State) protonPathForLabel(label string) (string, bool) {

@@ -477,24 +477,14 @@ func (s *State) editGameModalView(c *ui.Context) {
 					}
 
 					ui.Field(c, "Proton 版本", func() {
-						ui.Column(c).FillWidth().Gap(6).Children(func() {
-							ui.Row(c).FillWidth().Gap(8).Children(func() {
-								if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
-									if p, ok := s.protonPathForLabel(choice); ok {
-										s.draft.ProtonPath = p
-									}
+						ui.Row(c).FillWidth().Gap(8).Children(func() {
+							if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
+								if p, ok := s.protonPathForLabel(choice); ok {
+									s.draft.ProtonPath = p
 								}
-								if ui.Button(c, "下载...").Clicked() {
-									s.openProtonManager()
-								}
-								if ui.Button(c, "浏览...").Clicked() {
-									s.pickDir("选择 Proton 目录", s.draft.ProtonPath, func(path string) {
-										s.draft.ProtonPath = path
-									})
-								}
-							})
-							if choice == customProtonLabel {
-								ui.TextInput(c, &s.draft.ProtonPath).Placeholder("/path/to/Proton").FillWidth()
+							}
+							if ui.Button(c, "下载...").Clicked() {
+								s.openProtonManager()
 							}
 						})
 					}).Error(protonWarn)
@@ -605,33 +595,23 @@ func (s *State) settingsModalView(c *ui.Context) {
 					ui.Text(c, "路径与 Proton 目录").FontSize(13).FontWeight(600)
 					ui.Form(c, func() {
 						ui.Field(c, "默认 Proton", func() {
-							ui.Column(c).FillWidth().Gap(6).Children(func() {
-								ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-									if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
-										if p, ok := s.protonPathForLabel(choice); ok {
-											s.draftCfg.DefaultProtonPath = p
-										}
+							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+								if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
+									if p, ok := s.protonPathForLabel(choice); ok {
+										s.draftCfg.DefaultProtonPath = p
 									}
-									if ui.Button(c, "重新扫描").Clicked() {
-										s.rescanProtons()
-										s.notify(fmt.Sprintf("已发现 %d 个本地 Proton", len(s.protons)))
-									}
-									mgrLabel := "管理 / 下载"
-									if hasBadge {
-										mgrLabel = "管理 (" + badgeText + ")"
-									}
-									if ui.Button(c, mgrLabel).Clicked() {
-										s.openProtonManager()
-									}
-								})
-								ui.Row(c).FillWidth().Gap(8).Children(func() {
-									ui.TextInput(c, &s.draftCfg.DefaultProtonPath).Placeholder("/path/to/Proton").Grow(1)
-									if ui.Button(c, "浏览...").Clicked() {
-										s.pickDir("选择默认 Proton 目录", s.draftCfg.DefaultProtonPath, func(path string) {
-											s.draftCfg.DefaultProtonPath = path
-										})
-									}
-								})
+								}
+								if ui.Button(c, "重新扫描").Clicked() {
+									s.rescanProtonsWith(s.draftCfg.ProtonSearchDirs...)
+									s.notify(fmt.Sprintf("已发现 %d 个本地 Proton", len(s.protons)))
+								}
+								mgrLabel := "管理 / 下载"
+								if hasBadge {
+									mgrLabel = "管理 (" + badgeText + ")"
+								}
+								if ui.Button(c, mgrLabel).Clicked() {
+									s.openProtonManager()
+								}
 							})
 						})
 
@@ -655,20 +635,22 @@ func (s *State) settingsModalView(c *ui.Context) {
 										ui.Text(c, dirVal).Font("monospace").FontSize(12).Grow(1).SingleLine()
 										ui.Button(c, "删除").OnClick(func() {
 											s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs[:idx], s.draftCfg.ProtonSearchDirs[idx+1:]...)
+											s.rescanProtonsWith(s.draftCfg.ProtonSearchDirs...)
 										})
 									})
 								}
 								ui.Row(c).FillWidth().Gap(8).Children(func() {
 									ui.TextInput(c, &s.newScanDir).Placeholder("/path/to/compatibilitytools").Grow(1)
-									if ui.Button(c, "浏览...").Clicked() {
-										s.pickDir("添加 Proton 搜索目录", s.newScanDir, func(path string) {
-											s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs, path)
-										})
-									}
-									if ui.Button(c, "添加").Clicked() {
-										if p := strings.TrimSpace(s.newScanDir); p != "" {
-											s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs, p)
+									if p := strings.TrimSpace(s.newScanDir); p != "" {
+										if ui.Button(c, "添加").Clicked() {
+											s.addDraftSearchDir(p)
 											s.newScanDir = ""
+										}
+									} else {
+										if ui.Button(c, "浏览...").Clicked() {
+											s.pickDir("添加 Proton 搜索目录", "", func(path string) {
+												s.addDraftSearchDir(path)
+											})
 										}
 									}
 								})
@@ -683,6 +665,7 @@ func (s *State) settingsModalView(c *ui.Context) {
 			ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
 				if ui.Button(c, "取消").Clicked() {
 					s.settingsOpen = false
+					s.rescanProtons()
 				}
 				if ui.PrimaryButton(c, "保存设置").Clicked() {
 					s.saveSettings()

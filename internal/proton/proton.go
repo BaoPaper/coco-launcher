@@ -67,12 +67,35 @@ func IsManagedPath(managedDir, targetDir string) bool {
 }
 
 // Discover scans default and extra search directories for valid Proton builds.
+// Each directory may be either a container of Proton folders or a Proton folder itself.
 func Discover(extraDirs ...string) []Installation {
 	searchDirs := AllSearchDirs(extraDirs...)
 
 	seen := make(map[string]struct{})
 	var out []Installation
+	tryAdd := func(name, path string) bool {
+		resolved, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			resolved = path
+		}
+		if _, ok := seen[resolved]; ok {
+			return true
+		}
+		if Validate(path) == nil {
+			seen[resolved] = struct{}{}
+			out = append(out, Installation{
+				Name: name,
+				Path: path,
+			})
+			return true
+		}
+		return false
+	}
+
 	for _, dir := range searchDirs {
+		if tryAdd(filepath.Base(dir), dir) {
+			continue
+		}
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			continue
@@ -81,21 +104,7 @@ func Discover(extraDirs ...string) []Installation {
 			if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
 				continue
 			}
-			full := filepath.Join(dir, entry.Name())
-			resolved, err := filepath.EvalSymlinks(full)
-			if err != nil {
-				resolved = full
-			}
-			if _, ok := seen[resolved]; ok {
-				continue
-			}
-			if Validate(full) == nil {
-				seen[resolved] = struct{}{}
-				out = append(out, Installation{
-					Name: entry.Name(),
-					Path: full,
-				})
-			}
+			tryAdd(entry.Name(), filepath.Join(dir, entry.Name()))
 		}
 	}
 
