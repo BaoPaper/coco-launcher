@@ -8,14 +8,11 @@ import (
 	"coco-launcher/internal/sandbox"
 )
 
-func (s *State) sandboxFieldView(c *ui.Context, fieldLabel, switchLabel, switchDesc string, cfg *sandbox.Config, showExtra bool) {
+func (s *State) sandboxFieldView(c *ui.Context, fieldLabel, switchLabel string, cfg *sandbox.Config, showExtra bool) {
 	t := c.Theme()
 	ui.Field(c, fieldLabel, func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Switch(c, &cfg.Enabled).Label(switchLabel)
-				ui.Text(c, switchDesc).FontSize(12).TextColor(t.TextMuted)
-			})
+			ui.Switch(c, &cfg.Enabled).Label(switchLabel)
 			if cfg.Enabled {
 				idx := cfg.LevelIndex()
 				if ui.Segmented(c, &idx, "严格", "适中 (推荐)", "宽松").FillEqually().Changed() {

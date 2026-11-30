@@ -114,7 +114,7 @@ func (s *State) editGameModalView(c *ui.Context) {
 						})
 					})
 
-					s.sandboxFieldView(c, "沙盒隔离", "启用沙盒隔离", "启用沙盒", &s.edit.draft.Sandbox, true)
+					s.sandboxFieldView(c, "沙盒隔离", "启用沙盒隔离", &s.edit.draft.Sandbox, true)
 				}).FillWidth()
 
 				ui.Row(c).FillWidth().Padding(4, 0).Children(func() {

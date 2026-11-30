@@ -27,20 +27,14 @@ type Release struct {
 
 // RateLimitError indicates an exhausted GitHub API quota.
 type RateLimitError struct {
-	ResetAt  time.Time
 	HasToken bool
 }
 
 func (e *RateLimitError) Error() string {
-	var msg strings.Builder
-	msg.WriteString("GitHub API 请求频率已达上限")
-	if !e.ResetAt.IsZero() {
-		msg.WriteString("（将于 " + e.ResetAt.Local().Format("15:04") + " 重置）")
-	}
 	if !e.HasToken {
-		msg.WriteString("，可设置环境变量 GITHUB_TOKEN 提升限额")
+		return "GitHub API 请求频率已达上限，可设置环境变量 GITHUB_TOKEN 提升限额"
 	}
-	return msg.String()
+	return "GitHub API 请求频率已达上限"
 }
 
 // GitHubToken returns the GitHub API token from GITHUB_TOKEN (or GH_TOKEN fallback).
@@ -99,14 +93,7 @@ func checkAPIResponse(resp *http.Response) error {
 	}
 	if (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusTooManyRequests) &&
 		resp.Header.Get("X-RateLimit-Remaining") == "0" {
-		var resetAt time.Time
-		if raw := strings.TrimSpace(resp.Header.Get("X-RateLimit-Reset")); raw != "" {
-			if sec, err := strconv.ParseInt(raw, 10, 64); err == nil && sec > 0 {
-				resetAt = time.Unix(sec, 0)
-			}
-		}
 		return &RateLimitError{
-			ResetAt:  resetAt,
 			HasToken: HasGitHubToken(),
 		}
 	}

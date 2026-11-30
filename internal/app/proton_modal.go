@@ -37,12 +37,6 @@ func (s *State) protonManagerModalView(c *ui.Context) {
 					ui.Text(c, fmt.Sprintf("安装目录：%s", managedDir)).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				})
 
-				if proton.HasGitHubToken() {
-					ui.Badge(c, "GITHUB_TOKEN 已配置")
-				} else {
-					ui.Badge(c, "未配置 GITHUB_TOKEN")
-				}
-
 				refreshLabel := "检查更新"
 				if s.protonMgr.checkingUpdates || s.protonMgr.fetching[kind] {
 					refreshLabel = "检查中..."
@@ -85,9 +79,6 @@ func (s *State) protonManagerModalView(c *ui.Context) {
 						ui.Column(c).FillWidth().Padding(16).Gap(10).AlignItems(ui.Center).Radius(t.Radius).Border(1, t.Border).Background(t.Background).Children(func() {
 							ui.Text(c, "获取版本列表失败").FontSize(13).FontWeight(600).TextColor(t.Danger)
 							ui.Text(c, errMsg).FontSize(12).TextColor(t.TextMuted)
-							if !proton.HasGitHubToken() && kind == proton.VariantGE {
-								ui.Text(c, "提示：在启动环境变量中设置 GITHUB_TOKEN 可将 GitHub API 限额从 60 次/小时提升至 5000 次/小时。").FontSize(11).TextColor(t.TextMuted)
-							}
 							if ui.Button(c, "重试").Clicked() {
 								s.fetchVariantReleases(kind)
 							}
@@ -163,7 +154,7 @@ func (s *State) protonLatestCardView(c *ui.Context, spec proton.VariantSpec, man
 				if st != nil && st.Latest != nil {
 					sub += " | 最新: " + st.Latest.DisplayName
 				} else if st != nil && st.Err != nil {
-					sub += " | 检查失败: " + st.Err.Error()
+					sub += " | 检查失败"
 				}
 				ui.Text(c, sub).FontSize(11).TextColor(t.TextMuted).SingleLine()
 			})

@@ -10,10 +10,7 @@ func (s *State) mangoHudFieldView(c *ui.Context, cfg *mangohud.Config) {
 	t := c.Theme()
 	ui.Field(c, "MangoHud", func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-				ui.Switch(c, &cfg.Enabled).Label("启用 MangoHud")
-				ui.Text(c, "启用性能监控浮层 (mangohud)").FontSize(12).TextColor(t.TextMuted)
-			})
+			ui.Switch(c, &cfg.Enabled).Label("启用 MangoHud")
 			if cfg.Enabled {
 				presetOpts := mangohud.OptionLabels(mangohud.Presets)
 				presetChoice := mangohud.OptionLabel(mangohud.Presets, cfg.Preset)
@@ -55,8 +52,6 @@ func (s *State) mangoHudFieldView(c *ui.Context, cfg *mangohud.Config) {
 
 				if mhCfg := cfg.BuildEnvConfig(); mhCfg != "" {
 					ui.Text(c, "MANGOHUD_CONFIG="+mhCfg).Font("monospace").FontSize(11).TextColor(t.TextMuted)
-				} else {
-					ui.Text(c, "当前将使用 ~/.config/MangoHud/MangoHud.conf 或 MangoHud 默认布局。").FontSize(11).TextColor(t.TextMuted)
 				}
 			}
 		})

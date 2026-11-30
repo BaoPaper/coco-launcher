@@ -30,7 +30,7 @@ func (s *State) settingsModalView(c *ui.Context) {
 							})
 						})
 
-						s.sandboxFieldView(c, "启用沙盒隔离", "默认启用沙盒隔离", "新建游戏时默认启用沙盒隔离", &s.settings.draft.DefaultSandbox, false)
+						s.sandboxFieldView(c, "默认沙盒隔离", "默认启用沙盒隔离", &s.settings.draft.DefaultSandbox, false)
 					}).FillWidth()
 				})
 
