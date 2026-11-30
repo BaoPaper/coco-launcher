@@ -52,6 +52,7 @@ type AppConfig struct {
 	DefaultProtonPath string         `json:"default_proton_path,omitempty"`
 	DefaultPrefixDir  string         `json:"default_prefix_dir"`
 	ProtonSearchDirs  []string       `json:"proton_search_dirs,omitempty"`
+	AutoUpdateProton  bool           `json:"auto_update_proton"`
 	DefaultSandbox    sandbox.Config `json:"default_sandbox"`
 }
 
@@ -99,6 +100,7 @@ func DefaultGamePrefix(prefixRoot, name string) string {
 func DefaultAppConfig() AppConfig {
 	return AppConfig{
 		DefaultPrefixDir: DefaultPrefixRoot(),
+		AutoUpdateProton: true,
 		DefaultSandbox: sandbox.Config{
 			Enabled: true,
 			Level:   sandbox.LevelBalanced,

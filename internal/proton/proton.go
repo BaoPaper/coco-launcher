@@ -14,13 +14,25 @@ type Installation struct {
 	Path string
 }
 
-// DefaultSearchDirs returns standard Linux compatibility tool directories.
+// DefaultManagedDir returns Coco's managed Proton installation directory (~/.coco-launcher/proton).
+func DefaultManagedDir() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	return filepath.Join(home, ".coco-launcher", "proton")
+}
+
+// DefaultSearchDirs returns Coco's managed directory and standard Linux compatibility tool directories.
 func DefaultSearchDirs() []string {
 	home, err := os.UserHomeDir()
 	if err != nil || home == "" {
 		return nil
 	}
 	var dirs []string
+	if managed := DefaultManagedDir(); managed != "" {
+		dirs = append(dirs, managed)
+	}
 	if xdg := strings.TrimSpace(os.Getenv("XDG_DATA_HOME")); xdg != "" {
 		dirs = append(dirs, filepath.Join(xdg, "Steam", "compatibilitytools.d"))
 	}
@@ -32,10 +44,31 @@ func DefaultSearchDirs() []string {
 	return dedupePaths(dirs)
 }
 
+// AllSearchDirs combines default search directories and user-configured extra directories.
+func AllSearchDirs(extraDirs ...string) []string {
+	searchDirs := append(DefaultSearchDirs(), extraDirs...)
+	return dedupePaths(searchDirs)
+}
+
+// IsManagedPath reports whether targetDir is a direct child inside managedDir.
+func IsManagedPath(managedDir, targetDir string) bool {
+	m := strings.TrimSpace(managedDir)
+	t := strings.TrimSpace(targetDir)
+	if m == "" || t == "" {
+		return false
+	}
+	cleanM := filepath.Clean(m)
+	cleanT := filepath.Clean(t)
+	rel, err := filepath.Rel(cleanM, cleanT)
+	if err != nil || rel == "." || rel == ".." {
+		return false
+	}
+	return !strings.HasPrefix(rel, ".."+string(filepath.Separator)) && !strings.ContainsRune(rel, filepath.Separator)
+}
+
 // Discover scans default and extra search directories for valid Proton builds.
 func Discover(extraDirs ...string) []Installation {
-	searchDirs := append(DefaultSearchDirs(), extraDirs...)
-	searchDirs = dedupePaths(searchDirs)
+	searchDirs := AllSearchDirs(extraDirs...)
 
 	seen := make(map[string]struct{})
 	var out []Installation

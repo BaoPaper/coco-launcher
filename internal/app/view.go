@@ -38,6 +38,7 @@ func (s *State) view(c *ui.Context) {
 
 	s.editGameModalView(c)
 	s.settingsModalView(c)
+	s.protonManagerModalView(c)
 	s.logsModalView(c)
 	s.previewModalView(c)
 
@@ -483,6 +484,9 @@ func (s *State) editGameModalView(c *ui.Context) {
 										s.draft.ProtonPath = p
 									}
 								}
+								if ui.Button(c, "下载...").Clicked() {
+									s.openProtonManager()
+								}
 								if ui.Button(c, "浏览...").Clicked() {
 									s.pickDir("选择 Proton 目录", s.draft.ProtonPath, func(path string) {
 										s.draft.ProtonPath = path
@@ -575,79 +579,102 @@ func (s *State) settingsModalView(c *ui.Context) {
 	ui.Modal(c, &s.settingsOpen, func() {
 		protonOpts := s.protonOptions()
 		choice := s.protonLabelForPath(s.draftCfg.DefaultProtonPath)
+		badgeText, hasBadge := s.hasProtonUpdateBadge()
 
-		ui.Column(c).Width(560).Gap(14).Children(func() {
-			ui.Column(c).Gap(2).Children(func() {
-				ui.Text(c, "全局设置").FontSize(17).Bold()
-				ui.Text(c, fmt.Sprintf("数据目录：%s", s.store.Dir)).FontSize(11).TextColor(t.TextMuted)
-			})
+		ui.Column(c).Width(580).Gap(14).Children(func() {
+			ui.Text(c, "全局设置").FontSize(17).Bold()
 
-			ui.Scroll(c).TrackScroll(&s.cfgScroll).FillWidth().MaxHeight(420).Gap(12).Children(func() {
-				ui.Form(c, func() {
-					ui.Field(c, "默认 Proton", func() {
-						ui.Column(c).FillWidth().Gap(6).Children(func() {
-							ui.Row(c).FillWidth().Gap(8).Children(func() {
-								if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
-									if p, ok := s.protonPathForLabel(choice); ok {
-										s.draftCfg.DefaultProtonPath = p
-									}
-								}
-								if ui.Button(c, "重新扫描").Clicked() {
-									s.rescanProtons()
-									s.notify(fmt.Sprintf("已发现 %d 个本地 Proton", len(s.protons)))
-								}
+			ui.Scroll(c).TrackScroll(&s.cfgScroll).FillWidth().MaxHeight(460).Gap(12).Children(func() {
+				// Group 1: Switches & policy toggles together.
+				ui.Column(c).FillWidth().Padding(14).Gap(10).Radius(t.Radius).Border(1, t.Border).Background(t.Surface).Children(func() {
+					ui.Text(c, "开关与默认策略").FontSize(13).FontWeight(600)
+					ui.Form(c, func() {
+						ui.Field(c, "自动更新 Proton", func() {
+							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Switch(c, &s.draftCfg.AutoUpdateProton)
+								ui.Text(c, "启动时与运行 Latest 版本前自动检查更新 (DW / GE)").FontSize(12).TextColor(t.TextMuted).Grow(1)
 							})
+						})
+
+						s.sandboxFieldView(c, "启用沙盒隔离", "默认启用沙盒隔离", "新建游戏时默认启用沙盒隔离", &s.draftCfg.DefaultSandbox, false)
+					}).FillWidth()
+				})
+
+				// Group 2: Path settings together.
+				ui.Column(c).FillWidth().Padding(14).Gap(10).Radius(t.Radius).Border(1, t.Border).Background(t.Surface).Children(func() {
+					ui.Text(c, "路径与 Proton 目录").FontSize(13).FontWeight(600)
+					ui.Form(c, func() {
+						ui.Field(c, "默认 Proton", func() {
+							ui.Column(c).FillWidth().Gap(6).Children(func() {
+								ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+									if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
+										if p, ok := s.protonPathForLabel(choice); ok {
+											s.draftCfg.DefaultProtonPath = p
+										}
+									}
+									if ui.Button(c, "重新扫描").Clicked() {
+										s.rescanProtons()
+										s.notify(fmt.Sprintf("已发现 %d 个本地 Proton", len(s.protons)))
+									}
+									mgrLabel := "管理 / 下载"
+									if hasBadge {
+										mgrLabel = "管理 (" + badgeText + ")"
+									}
+									if ui.Button(c, mgrLabel).Clicked() {
+										s.openProtonManager()
+									}
+								})
+								ui.Row(c).FillWidth().Gap(8).Children(func() {
+									ui.TextInput(c, &s.draftCfg.DefaultProtonPath).Placeholder("/path/to/Proton").Grow(1)
+									if ui.Button(c, "浏览...").Clicked() {
+										s.pickDir("选择默认 Proton 目录", s.draftCfg.DefaultProtonPath, func(path string) {
+											s.draftCfg.DefaultProtonPath = path
+										})
+									}
+								})
+							})
+						})
+
+						ui.Field(c, "默认前缀目录", func() {
 							ui.Row(c).FillWidth().Gap(8).Children(func() {
-								ui.TextInput(c, &s.draftCfg.DefaultProtonPath).Placeholder("/path/to/Proton").Grow(1)
+								ui.TextInput(c, &s.draftCfg.DefaultPrefixDir).Placeholder("~/.coco-launcher/prefixes").Grow(1)
 								if ui.Button(c, "浏览...").Clicked() {
-									s.pickDir("选择默认 Proton 目录", s.draftCfg.DefaultProtonPath, func(path string) {
-										s.draftCfg.DefaultProtonPath = path
+									s.pickDir("选择默认前缀存放目录", s.draftCfg.DefaultPrefixDir, func(path string) {
+										s.draftCfg.DefaultPrefixDir = path
 									})
 								}
 							})
 						})
-					})
 
-					ui.Field(c, "默认前缀目录", func() {
-						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							ui.TextInput(c, &s.draftCfg.DefaultPrefixDir).Placeholder("~/.coco-launcher/prefixes").Grow(1)
-							if ui.Button(c, "浏览...").Clicked() {
-								s.pickDir("选择默认前缀存放目录", s.draftCfg.DefaultPrefixDir, func(path string) {
-									s.draftCfg.DefaultPrefixDir = path
+						ui.Field(c, "额外搜索目录", func() {
+							ui.Column(c).FillWidth().Gap(6).Children(func() {
+								for i := range s.draftCfg.ProtonSearchDirs {
+									idx := i
+									dirVal := s.draftCfg.ProtonSearchDirs[idx]
+									ui.Row(c.Key(fmt.Sprintf("scan-%d-%s", idx, dirVal))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+										ui.Text(c, dirVal).Font("monospace").FontSize(12).Grow(1).SingleLine()
+										ui.Button(c, "删除").OnClick(func() {
+											s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs[:idx], s.draftCfg.ProtonSearchDirs[idx+1:]...)
+										})
+									})
+								}
+								ui.Row(c).FillWidth().Gap(8).Children(func() {
+									ui.TextInput(c, &s.newScanDir).Placeholder("/path/to/compatibilitytools").Grow(1)
+									if ui.Button(c, "浏览...").Clicked() {
+										s.pickDir("添加 Proton 搜索目录", s.newScanDir, func(path string) {
+											s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs, path)
+										})
+									}
+									if ui.Button(c, "添加").Clicked() {
+										if p := strings.TrimSpace(s.newScanDir); p != "" {
+											s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs, p)
+											s.newScanDir = ""
+										}
+									}
 								})
-							}
-						})
-					})
-
-					s.sandboxFieldView(c, "默认沙盒策略", "默认启用沙盒隔离", "新建游戏时默认启用沙盒隔离", &s.draftCfg.DefaultSandbox, false)
-				}).FillWidth()
-
-				ui.Column(c).FillWidth().Padding(12).Gap(8).Radius(t.Radius).Border(1, t.Border).Background(t.Surface).Children(func() {
-					ui.Text(c, "额外 Proton 搜索目录").FontSize(13).FontWeight(600)
-					for i := range s.draftCfg.ProtonSearchDirs {
-						idx := i
-						dirVal := s.draftCfg.ProtonSearchDirs[idx]
-						ui.Row(c.Key(fmt.Sprintf("scan-%d-%s", idx, dirVal))).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, dirVal).Font("monospace").FontSize(12).Grow(1).SingleLine()
-							ui.Button(c, "删除").OnClick(func() {
-								s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs[:idx], s.draftCfg.ProtonSearchDirs[idx+1:]...)
 							})
 						})
-					}
-					ui.Row(c).FillWidth().Gap(8).Children(func() {
-						ui.TextInput(c, &s.newScanDir).Placeholder("/path/to/compatibilitytools").Grow(1)
-						if ui.Button(c, "浏览...").Clicked() {
-							s.pickDir("添加 Proton 搜索目录", s.newScanDir, func(path string) {
-								s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs, path)
-							})
-						}
-						if ui.Button(c, "添加").Clicked() {
-							if p := strings.TrimSpace(s.newScanDir); p != "" {
-								s.draftCfg.ProtonSearchDirs = append(s.draftCfg.ProtonSearchDirs, p)
-								s.newScanDir = ""
-							}
-						}
-					})
+					}).FillWidth()
 				})
 			})
 

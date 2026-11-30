@@ -56,6 +56,7 @@ type State struct {
 	settingsOpen bool
 	draftCfg     config.AppConfig
 	newScanDir   string
+	protonMgr    protonManagerState
 
 	// Auxiliary modals & alerts.
 	logsOpen        bool
@@ -81,6 +82,7 @@ func New(store *config.Store, cfg config.AppConfig, games []config.Game, launchG
 		iconCache:       make(map[string]*ui.Bitmap),
 		sidebarWidth:    245,
 		pendingLaunchID: strings.TrimSpace(launchGameID),
+		protonMgr:       newProtonManagerState(),
 	}
 	if s.pendingLaunchID != "" {
 		s.selectedID = s.pendingLaunchID
@@ -136,6 +138,7 @@ func (s *State) Run() error {
 		})
 		_ = s.win.SetIcon(assets.AppIconPNG)
 		s.backfillMissingIcons()
+		s.startStartupProtonCheck()
 		if s.pendingLaunchID != "" {
 			id := s.pendingLaunchID
 			s.pendingLaunchID = ""
@@ -442,6 +445,10 @@ func (s *State) deleteSelectedGame() {
 }
 
 func (s *State) launchGame(g *config.Game, targetArgs ...string) {
+	s.prepareProtonAndLaunch(g, targetArgs...)
+}
+
+func (s *State) launchGameDirect(g *config.Game, targetArgs ...string) {
 	if g == nil {
 		return
 	}
