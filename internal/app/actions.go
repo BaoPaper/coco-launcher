@@ -81,7 +81,6 @@ func (s *State) syncDraftPrefixFromName() {
 	}
 	if p := config.DefaultGamePrefix(s.cfg.DefaultPrefixDir, key); p != "" {
 		s.edit.draft.PrefixPath = p
-		s.edit.prefixHint = ""
 	}
 }
 
@@ -225,30 +224,6 @@ func (s *State) exportDesktop(g *config.Game) {
 	}
 	applog.Infof("desktop", "exported %s -> %s", g.ID, outPath)
 	s.notify(fmt.Sprintf("已导出到 %s", outPath))
-}
-
-func (s *State) createDraftPrefixDir() {
-	p := strings.TrimSpace(s.edit.draft.PrefixPath)
-	if p == "" {
-		if def := config.DefaultGamePrefix(s.cfg.DefaultPrefixDir, s.edit.draft.Name); def != "" {
-			p = def
-			s.edit.draft.PrefixPath = p
-		} else {
-			s.notifyErr("请先填写前缀 (WINEPREFIX) 路径")
-			return
-		}
-	}
-	if err := os.MkdirAll(p, 0o755); err != nil {
-		applog.Errorf("prefix", "create %s failed: %v", p, err)
-		s.notifyErr(fmt.Sprintf("创建前缀目录失败: %v", err))
-		return
-	}
-	if err := sandbox.EnsurePrefixUserDirs(p); err != nil {
-		applog.Errorf("prefix", "init user dirs %s failed: %v", p, err)
-		s.notifyErr(fmt.Sprintf("初始化前缀用户目录失败: %v", err))
-		return
-	}
-	s.edit.prefixHint = "前缀目录已创建"
 }
 
 func (s *State) copyToClipboard(text, successMsg string) {

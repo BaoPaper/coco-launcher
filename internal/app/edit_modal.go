@@ -99,25 +99,15 @@ func (s *State) editGameModalView(c *ui.Context) {
 					}).Error(protonWarn)
 
 					ui.Field(c, "Wine 前缀", func() {
-						ui.Column(c).FillWidth().Gap(4).Children(func() {
-							ui.Row(c).FillWidth().Gap(8).Children(func() {
-								if ui.TextInput(c, &s.edit.draft.PrefixPath).Placeholder("/path/to/prefix").Grow(1).Changed() {
+						ui.Row(c).FillWidth().Gap(8).Children(func() {
+							if ui.TextInput(c, &s.edit.draft.PrefixPath).Placeholder("/path/to/prefix").Grow(1).Changed() {
+								s.edit.prefixAuto = false
+							}
+							if ui.Button(c, "浏览...").Clicked() {
+								s.pickDir("选择 Wine 前缀目录", s.edit.draft.PrefixPath, func(path string) {
+									s.edit.draft.PrefixPath = path
 									s.edit.prefixAuto = false
-									s.edit.prefixHint = ""
-								}
-								if ui.Button(c, "浏览...").Clicked() {
-									s.pickDir("选择 Wine 前缀目录", s.edit.draft.PrefixPath, func(path string) {
-										s.edit.draft.PrefixPath = path
-										s.edit.prefixAuto = false
-										s.edit.prefixHint = ""
-									})
-								}
-								if ui.Button(c, "创建").Clicked() {
-									s.createDraftPrefixDir()
-								}
-							})
-							if s.edit.prefixHint != "" {
-								ui.Text(c, s.edit.prefixHint).FontSize(11).TextColor(t.Success)
+								})
 							}
 						})
 					})

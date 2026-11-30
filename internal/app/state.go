@@ -20,7 +20,6 @@ type editModalState struct {
 	isNew        bool
 	showAdvanced bool
 	prefixAuto   bool
-	prefixHint   string
 	exeErr       string
 	draft        config.Game
 }
