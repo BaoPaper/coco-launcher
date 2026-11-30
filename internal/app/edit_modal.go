@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"path/filepath"
 	"strings"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"coco-launcher/internal/proton"
+	"coco-launcher/internal/sandbox"
 )
 
 func (s *State) editGameModalView(c *ui.Context) {
@@ -138,12 +140,24 @@ func (s *State) editGameModalView(c *ui.Context) {
 						ui.Field(c, "GAMEID", func() {
 							ui.TextInput(c, &s.edit.draft.GameID).Placeholder("umu-default").FillWidth()
 						})
-						ui.Field(c, "工作目录", func() {
-							ui.TextInput(c, &s.edit.draft.WorkDir).Placeholder("留空默认 .exe 所在目录").FillWidth()
-						})
 						ui.Field(c, "游戏挂载目录", func() {
 							ui.TextInput(c, &s.edit.draft.Sandbox.GameDir).Placeholder("留空默认 .exe 所在目录").FillWidth()
-						})
+						}).Description("开启沙盒后挂载进容器的游戏读写目录（.exe 在子目录且需访问上层文件时填写）。")
+						target := s.edit.draft.SandboxTarget()
+						var workDirWarn string
+						if sandbox.WorkDirOutsideGameMount(target) {
+							workDirWarn = fmt.Sprintf(
+								"当前工作目录不在沙盒游戏挂载目录（%s）内，请检查是否应留空此处并改填“游戏挂载目录”。",
+								sandbox.EffectiveGameMountDir(target),
+							)
+						}
+						ui.Field(c, "工作目录", func() {
+							in := ui.TextInput(c, &s.edit.draft.WorkDir).Placeholder("留空默认 .exe 所在目录").FillWidth()
+							if workDirWarn != "" {
+								warn := ui.Text(c, workDirWarn).FontSize(t.FontSize - 1).TextColor(t.Warning)
+								in.DescribedBy(warn)
+							}
+						}).Description("进程启动时的当前目录（一般留空）。")
 					}).FillWidth()
 				}
 			})

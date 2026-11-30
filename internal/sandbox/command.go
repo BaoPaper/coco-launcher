@@ -195,6 +195,28 @@ func EffectiveWorkDir(game Target) string {
 	return ""
 }
 
+// WorkDirOutsideGameMount reports whether an explicit WorkDir falls outside
+// EffectiveGameMountDir while sandboxing is enabled.
+func WorkDirOutsideGameMount(game Target) bool {
+	if !game.Sandbox.Enabled {
+		return false
+	}
+	rawWorkDir := strings.TrimSpace(game.WorkDir)
+	if rawWorkDir == "" {
+		return false
+	}
+	mountDir := EffectiveGameMountDir(game)
+	if mountDir == "" {
+		return false
+	}
+	workDir := filepath.Clean(rawWorkDir)
+	rel, err := filepath.Rel(mountDir, workDir)
+	if err != nil {
+		return true
+	}
+	return rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func buildEnvPairs(game Target, isAux bool, launchEnvs []envPair) []envPair {
 	pairs := []envPair{
 		{Key: "WINEPREFIX", Value: game.PrefixPath},
