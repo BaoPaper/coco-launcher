@@ -6,17 +6,35 @@ import (
 	"path/filepath"
 	"strings"
 
-	"coco-launcher/internal/config"
+	"coco-launcher/internal/mangohud"
 )
+
+// Target describes the game launch parameters consumed by the sandbox command builder.
+type Target struct {
+	ExePath       string
+	Args          string
+	LaunchOptions string
+	WorkDir       string
+	GameID        string
+	ProtonPath    string
+	PrefixPath    string
+	MangoHud      mangohud.Config
+	Sandbox       Config
+}
 
 // HostContext supplies host environment paths used when building bwrap arguments.
 // Leaving fields empty resolves them from the current OS environment.
 type HostContext struct {
-	Home        string
-	XDGDataHome string
-	BwrapBin    string
-	UmuBin      string
-	MangoHudBin string
+	Home           string
+	XDGDataHome    string
+	XDGCacheHome   string
+	CocoCacheDir   string
+	XDGRuntimeDir  string
+	WaylandDisplay string
+	XAuthority     string
+	BwrapBin       string
+	UmuBin         string
+	MangoHudBin    string
 }
 
 // CommandSpec describes the final command ready to be passed to os/exec.
@@ -54,6 +72,25 @@ func ResolveHostContext(ctx HostContext) (HostContext, error) {
 			ctx.XDGDataHome = filepath.Join(ctx.Home, ".local", "share")
 		}
 	}
+	if ctx.XDGCacheHome == "" {
+		if xdg := strings.TrimSpace(os.Getenv("XDG_CACHE_HOME")); xdg != "" {
+			ctx.XDGCacheHome = xdg
+		} else {
+			ctx.XDGCacheHome = filepath.Join(ctx.Home, ".cache")
+		}
+	}
+	if ctx.CocoCacheDir == "" && ctx.Home != "" {
+		ctx.CocoCacheDir = filepath.Join(ctx.Home, ".coco-launcher", "cache")
+	}
+	if ctx.XDGRuntimeDir == "" {
+		ctx.XDGRuntimeDir = strings.TrimSpace(os.Getenv("XDG_RUNTIME_DIR"))
+	}
+	if ctx.WaylandDisplay == "" {
+		ctx.WaylandDisplay = strings.TrimSpace(os.Getenv("WAYLAND_DISPLAY"))
+	}
+	if ctx.XAuthority == "" {
+		ctx.XAuthority = strings.TrimSpace(os.Getenv("XAUTHORITY"))
+	}
 	if ctx.BwrapBin == "" {
 		ctx.BwrapBin = "bwrap"
 	}
@@ -67,9 +104,9 @@ func ResolveHostContext(ctx HostContext) (HostContext, error) {
 }
 
 // BuildCommand builds either a bubblewrap-wrapped umu-run command or a direct umu-run command,
-// applying custom LaunchOptions (KEY=VAL env vars, wrapper %command%, trailing args) and BwrapArgs.
+// applying custom LaunchOptions (KEY=VAL env vars, wrapper %command%, trailing args) and Sandbox.ExtraArgs.
 // targetArgs overrides the game's executable and args when non-empty (e.g. ["winecfg"]).
-func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (CommandSpec, error) {
+func BuildCommand(game Target, ctx HostContext, targetArgs ...string) (CommandSpec, error) {
 	ctx, err := ResolveHostContext(ctx)
 	if err != nil {
 		return CommandSpec{}, err
@@ -120,62 +157,7 @@ func BuildCommand(game config.Game, ctx HostContext, targetArgs ...string) (Comm
 			innerArgs = runArgs
 		}
 	} else {
-		var args []string
-		args = append(args, "--dev-bind", "/", "/")
-
-		if game.Sandbox.IsolateHome && ctx.Home != "" {
-			args = append(args, "--tmpfs", ctx.Home)
-			for _, sub := range []string{"Desktop", "Documents", "Downloads", "Music", "Pictures", "Videos"} {
-				args = append(args, "--dir", filepath.Join(ctx.Home, sub))
-			}
-		}
-		if game.Sandbox.DisableNetwork {
-			args = append(args, "--unshare-net")
-		}
-
-		gameMountDir := EffectiveGameMountDir(game)
-		if gameMountDir != "" {
-			args = append(args, "--bind", gameMountDir, gameMountDir)
-		}
-		args = append(args, "--bind", game.PrefixPath, game.PrefixPath)
-		args = append(args, "--ro-bind", game.ProtonPath, game.ProtonPath)
-
-		umuDataDir := filepath.Join(ctx.XDGDataHome, "umu")
-		args = append(args, "--bind-try", umuDataDir, umuDataDir)
-
-		if ctx.Home != "" {
-			xauth := filepath.Join(ctx.Home, ".Xauthority")
-			nixProfile := filepath.Join(ctx.Home, ".nix-profile")
-			hmNixProfile := filepath.Join(ctx.Home, ".local", "state", "nix", "profile")
-			args = append(args,
-				"--ro-bind-try", xauth, xauth,
-				"--ro-bind-try", nixProfile, nixProfile,
-				"--ro-bind-try", hmNixProfile, hmNixProfile,
-			)
-			if game.Sandbox.IsolateHome && game.MangoHud.Enabled {
-				mangoHudCfg := filepath.Join(ctx.Home, ".config", "MangoHud")
-				args = append(args, "--ro-bind-try", mangoHudCfg, mangoHudCfg)
-			}
-		}
-
-		if extraBwrap := SplitArgs(game.BwrapArgs); len(extraBwrap) > 0 {
-			args = append(args, extraBwrap...)
-		}
-
-		if workDir != "" {
-			args = append(args, "--chdir", workDir)
-		}
-
-		for _, kv := range envPairs {
-			args = append(args, "--setenv", kv.Key, kv.Value)
-		}
-
-		if !isAux && game.MangoHud.Enabled {
-			args = append(args, ctx.MangoHudBin)
-		}
-		args = append(args, ctx.UmuBin)
-		args = append(args, runArgs...)
-
+		args := buildSandboxBwrapArgs(game, ctx, isAux, workDir, envPairs, runArgs)
 		innerBin = ctx.BwrapBin
 		innerArgs = args
 	}
@@ -246,6 +228,151 @@ func parseLaunchOptions(raw string) parsedLaunchOptions {
 	return res
 }
 
+func buildSandboxBwrapArgs(game Target, ctx HostContext, isAux bool, workDir string, envPairs []envPair, runArgs []string) []string {
+	level := game.Sandbox.EffectiveLevel()
+	var args []string
+	args = append(args, "--proc", "/proc")
+
+	if level == LevelStrict {
+		args = append(args,
+			"--dev", "/dev",
+			"--dev-bind-try", "/dev/dri", "/dev/dri",
+			"--dev-bind-try", "/dev/snd", "/dev/snd",
+			"--dev-bind-try", "/dev/input", "/dev/input",
+			"--dev-bind-try", "/dev/ntsync", "/dev/ntsync",
+		)
+		for _, pattern := range []string{"/dev/nvidia*", "/dev/hidraw*"} {
+			if matches, err := filepath.Glob(pattern); err == nil {
+				for _, dev := range matches {
+					args = append(args, "--dev-bind-try", dev, dev)
+				}
+			}
+		}
+	} else {
+		args = append(args, "--dev-bind", "/dev", "/dev")
+	}
+
+	args = append(args, "--ro-bind-try", "/sys", "/sys")
+
+	var sysDirs []string
+	if level == LevelStrict {
+		sysDirs = []string{
+			"/usr",
+			"/bin",
+			"/lib",
+			"/lib64",
+			"/etc",
+			"/nix",
+			"/run/opengl-driver",
+			"/run/opengl-driver-32",
+			"/run/current-system",
+			"/run/systemd/resolve",
+			"/run/udev",
+		}
+	} else {
+		sysDirs = []string{
+			"/usr",
+			"/bin",
+			"/lib",
+			"/lib64",
+			"/etc",
+			"/nix",
+			"/opt",
+			"/run",
+		}
+	}
+	for _, sysDir := range sysDirs {
+		args = append(args, "--ro-bind-try", sysDir, sysDir)
+	}
+
+	if ctx.XDGRuntimeDir != "" {
+		if level == LevelRelaxed {
+			args = append(args, "--bind-try", ctx.XDGRuntimeDir, ctx.XDGRuntimeDir)
+		} else {
+			// Mask host runtime dir (important when /run is bound) and expose display/audio sockets only.
+			args = append(args, "--tmpfs", ctx.XDGRuntimeDir)
+			if ctx.WaylandDisplay != "" {
+				wlSocket := ctx.WaylandDisplay
+				if !filepath.IsAbs(wlSocket) {
+					wlSocket = filepath.Join(ctx.XDGRuntimeDir, wlSocket)
+				}
+				args = append(args, "--bind-try", wlSocket, wlSocket)
+			}
+			for _, sub := range []string{"pipewire-0", "pulse"} {
+				p := filepath.Join(ctx.XDGRuntimeDir, sub)
+				args = append(args, "--bind-try", p, p)
+			}
+		}
+	}
+
+	args = append(args,
+		"--tmpfs", "/tmp",
+		"--bind-try", "/tmp/.X11-unix", "/tmp/.X11-unix",
+	)
+
+	if ctx.XAuthority != "" {
+		args = append(args, "--ro-bind-try", ctx.XAuthority, ctx.XAuthority)
+	}
+
+	if ctx.Home != "" {
+		args = append(args, "--tmpfs", ctx.Home)
+		xauth := filepath.Join(ctx.Home, ".Xauthority")
+		nixProfile := filepath.Join(ctx.Home, ".nix-profile")
+		hmNixProfile := filepath.Join(ctx.Home, ".local", "state", "nix", "profile")
+		args = append(args,
+			"--ro-bind-try", xauth, xauth,
+			"--ro-bind-try", nixProfile, nixProfile,
+			"--ro-bind-try", hmNixProfile, hmNixProfile,
+		)
+		if game.MangoHud.Enabled {
+			mangoHudCfg := filepath.Join(ctx.Home, ".config", "MangoHud")
+			args = append(args, "--ro-bind-try", mangoHudCfg, mangoHudCfg)
+		}
+	}
+
+	gameMountDir := EffectiveGameMountDir(game)
+	if gameMountDir != "" {
+		args = append(args, "--bind", gameMountDir, gameMountDir)
+	}
+	args = append(args, "--bind", game.PrefixPath, game.PrefixPath)
+	args = append(args, "--ro-bind", game.ProtonPath, game.ProtonPath)
+
+	if ctx.XDGCacheHome != "" && ctx.CocoCacheDir != "" {
+		args = append(args, "--bind-try", ctx.CocoCacheDir, ctx.XDGCacheHome)
+	}
+
+	umuDataDir := filepath.Join(ctx.XDGDataHome, "umu")
+	args = append(args, "--bind-try", umuDataDir, umuDataDir)
+
+	if extraBwrap := SplitArgs(game.Sandbox.ExtraArgs); len(extraBwrap) > 0 {
+		args = append(args, extraBwrap...)
+	}
+
+	if workDir != "" {
+		args = append(args, "--chdir", workDir)
+	}
+
+	if level != LevelRelaxed {
+		// Prevent nested sandboxes (e.g. pressure-vessel/steamrt) from trying to bind
+		// masked host session sockets from XDG_RUNTIME_DIR.
+		args = append(args,
+			"--unsetenv", "DBUS_SESSION_BUS_ADDRESS",
+			"--unsetenv", "AT_SPI_BUS_ADDRESS",
+		)
+	}
+
+	for _, kv := range envPairs {
+		args = append(args, "--setenv", kv.Key, kv.Value)
+	}
+
+	if !isAux && game.MangoHud.Enabled {
+		args = append(args, ctx.MangoHudBin)
+	}
+	args = append(args, ctx.UmuBin)
+	args = append(args, runArgs...)
+	return args
+}
+
 func splitEnvAssign(tok string) (key, val string, ok bool) {
 	eq := strings.IndexByte(tok, '=')
 	if eq <= 0 {
@@ -263,7 +390,7 @@ func splitEnvAssign(tok string) (key, val string, ok bool) {
 }
 
 // PrepareHostDirs ensures writable host directories required before bwrap mounts exist.
-func PrepareHostDirs(game config.Game, ctx HostContext) error {
+func PrepareHostDirs(game Target, ctx HostContext) error {
 	ctx, err := ResolveHostContext(ctx)
 	if err != nil {
 		return err
@@ -274,6 +401,11 @@ func PrepareHostDirs(game config.Game, ctx HostContext) error {
 		}
 		if err := EnsurePrefixUserDirs(prefix); err != nil {
 			return err
+		}
+	}
+	if ctx.CocoCacheDir != "" {
+		if err := os.MkdirAll(ctx.CocoCacheDir, 0o755); err != nil {
+			return fmt.Errorf("create cache dir %s: %w", ctx.CocoCacheDir, err)
 		}
 	}
 	if ctx.XDGDataHome != "" {
@@ -336,7 +468,7 @@ func EnsurePrefixUserDirs(prefixPath string) error {
 }
 
 // EffectiveGameMountDir returns the directory mounted RW for the game.
-func EffectiveGameMountDir(game config.Game) string {
+func EffectiveGameMountDir(game Target) string {
 	if d := strings.TrimSpace(game.Sandbox.GameDir); d != "" {
 		return filepath.Clean(d)
 	}
@@ -347,7 +479,7 @@ func EffectiveGameMountDir(game config.Game) string {
 }
 
 // EffectiveWorkDir returns the working directory for launching the game.
-func EffectiveWorkDir(game config.Game) string {
+func EffectiveWorkDir(game Target) string {
 	if d := strings.TrimSpace(game.WorkDir); d != "" {
 		return filepath.Clean(d)
 	}
@@ -357,7 +489,7 @@ func EffectiveWorkDir(game config.Game) string {
 	return ""
 }
 
-func buildEnvPairs(game config.Game, isAux bool, launchEnvs []envPair) []envPair {
+func buildEnvPairs(game Target, isAux bool, launchEnvs []envPair) []envPair {
 	pairs := []envPair{
 		{Key: "WINEPREFIX", Value: game.PrefixPath},
 		{Key: "PROTONPATH", Value: game.ProtonPath},

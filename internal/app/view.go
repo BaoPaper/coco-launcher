@@ -199,7 +199,7 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 							})
 						}
 						if g.Sandbox.Enabled {
-							ui.Badge(c, "bwrap 沙盒")
+							s.sandboxBadge(c, g.Sandbox)
 						}
 						if g.MangoHud.Enabled {
 							ui.Badge(c, "MangoHud")
@@ -286,13 +286,7 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 			Background(t.Surface).Border(1, t.Border).Children(func() {
 			ui.Text(c, "沙盒与增强配置").FontSize(13).FontWeight(600).TextColor(t.TextMuted)
 
-			s.summaryRow(c, "沙盒隔离", sandboxSummary(g), false)
-			if g.Sandbox.Enabled && strings.TrimSpace(g.Sandbox.GameDir) != "" {
-				s.summaryRow(c, "游戏挂载目录", g.Sandbox.GameDir, true)
-			}
-			if g.Sandbox.Enabled && strings.TrimSpace(g.BwrapArgs) != "" {
-				s.summaryRow(c, "额外 bwrap", g.BwrapArgs, true)
-			}
+			s.sandboxOverviewRows(c, g.Sandbox)
 			s.summaryRow(c, "MangoHud", g.MangoHud.Summary(), false)
 			if strings.TrimSpace(g.Args) != "" {
 				s.summaryRow(c, "游戏参数", g.Args, true)
@@ -518,30 +512,7 @@ func (s *State) editGameModalView(c *ui.Context) {
 						})
 					})
 
-					ui.Field(c, "沙盒 (bwrap)", func() {
-						ui.Column(c).FillWidth().Gap(6).Children(func() {
-							ui.Row(c).Gap(14).AlignItems(ui.Center).Wrap().Children(func() {
-								ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-									ui.Switch(c, &s.draft.Sandbox.Enabled).Label("启用 bwrap")
-									ui.Text(c, "启用沙盒").FontSize(13)
-								})
-								if s.draft.Sandbox.Enabled {
-									ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-										ui.Switch(c, &s.draft.Sandbox.IsolateHome).Label("隔离 HOME")
-										ui.Text(c, "隔离 $HOME").FontSize(13)
-									})
-									ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-										ui.Switch(c, &s.draft.Sandbox.DisableNetwork).Label("断网")
-										ui.Text(c, "断网").FontSize(13)
-									})
-								}
-							})
-							if s.draft.Sandbox.Enabled {
-								ui.TextInput(c, &s.draft.BwrapArgs).
-									Placeholder("额外 bwrap 参数（可选），如 --ro-bind /data /data").FillWidth()
-							}
-						})
-					})
+					s.sandboxFieldView(c, "沙盒隔离", "启用沙盒隔离", "启用沙盒", &s.draft.Sandbox, true)
 				}).FillWidth()
 
 				// Compact collapsible advanced toggle.
@@ -648,22 +619,7 @@ func (s *State) settingsModalView(c *ui.Context) {
 						})
 					})
 
-					ui.Field(c, "默认沙盒策略", func() {
-						ui.Row(c).Gap(14).AlignItems(ui.Center).Wrap().Children(func() {
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								ui.Switch(c, &s.draftCfg.DefaultSandbox.Enabled).Label("默认启用 bwrap")
-								ui.Text(c, "启用 bwrap").FontSize(13)
-							})
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								ui.Switch(c, &s.draftCfg.DefaultSandbox.IsolateHome).Label("默认隔离 HOME")
-								ui.Text(c, "隔离 $HOME").FontSize(13)
-							})
-							ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-								ui.Switch(c, &s.draftCfg.DefaultSandbox.DisableNetwork).Label("默认断网")
-								ui.Text(c, "断网").FontSize(13)
-							})
-						})
-					})
+					s.sandboxFieldView(c, "默认沙盒策略", "默认启用沙盒隔离", "新建游戏时默认启用沙盒隔离", &s.draftCfg.DefaultSandbox, false)
 				}).FillWidth()
 
 				ui.Column(c).FillWidth().Padding(12).Gap(8).Radius(t.Radius).Border(1, t.Border).Background(t.Surface).Children(func() {
@@ -783,24 +739,6 @@ func protonDisplayName(p string) string {
 		return "未设置"
 	}
 	return filepath.Base(p)
-}
-
-func sandboxSummary(g *config.Game) string {
-	if !g.Sandbox.Enabled {
-		return "已关闭（直接通过 umu-run 启动）"
-	}
-	var parts []string
-	parts = append(parts, "bwrap 已开启")
-	if g.Sandbox.IsolateHome {
-		parts = append(parts, "隔离 $HOME")
-	}
-	if g.Sandbox.DisableNetwork {
-		parts = append(parts, "已断网")
-	}
-	if strings.TrimSpace(g.BwrapArgs) != "" {
-		parts = append(parts, "含自定义参数")
-	}
-	return strings.Join(parts, " · ")
 }
 
 func formatClockDuration(d time.Duration) string {

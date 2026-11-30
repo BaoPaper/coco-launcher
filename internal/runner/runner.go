@@ -96,10 +96,11 @@ func (r *Runner) Launch(game config.Game, targetArgs ...string) error {
 	if err != nil {
 		return err
 	}
-	if err := sandbox.PrepareHostDirs(game, ctx); err != nil {
+	target := game.SandboxTarget()
+	if err := sandbox.PrepareHostDirs(target, ctx); err != nil {
 		return err
 	}
-	spec, err := sandbox.BuildCommand(game, ctx, targetArgs...)
+	spec, err := sandbox.BuildCommand(target, ctx, targetArgs...)
 	if err != nil {
 		return err
 	}

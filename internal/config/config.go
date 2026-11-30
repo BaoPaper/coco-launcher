@@ -11,15 +11,8 @@ import (
 	"time"
 
 	"coco-launcher/internal/mangohud"
+	"coco-launcher/internal/sandbox"
 )
-
-// SandboxConfig defines bubblewrap isolation options for a game.
-type SandboxConfig struct {
-	Enabled        bool   `json:"enabled"`
-	IsolateHome    bool   `json:"isolate_home"`
-	DisableNetwork bool   `json:"disable_network"`
-	GameDir        string `json:"game_dir,omitempty"`
-}
 
 // Game represents a configured game entry.
 type Game struct {
@@ -29,23 +22,37 @@ type Game struct {
 	IconPath        string          `json:"icon_path,omitempty"`
 	Args            string          `json:"args,omitempty"`
 	LaunchOptions   string          `json:"launch_options,omitempty"`
-	BwrapArgs       string          `json:"bwrap_args,omitempty"`
 	WorkDir         string          `json:"work_dir,omitempty"`
 	GameID          string          `json:"game_id,omitempty"`
 	ProtonPath      string          `json:"proton_path"`
 	PrefixPath      string          `json:"prefix_path"`
 	MangoHud        mangohud.Config `json:"mangohud"`
-	Sandbox         SandboxConfig   `json:"sandbox"`
+	Sandbox         sandbox.Config  `json:"sandbox"`
 	PlayTimeSeconds int64           `json:"play_time_seconds,omitempty"`
 	LastPlayedAt    time.Time       `json:"last_played_at,omitempty"`
 }
 
+// SandboxTarget converts the game entry into the parameter struct expected by package sandbox.
+func (g Game) SandboxTarget() sandbox.Target {
+	return sandbox.Target{
+		ExePath:       g.ExePath,
+		Args:          g.Args,
+		LaunchOptions: g.LaunchOptions,
+		WorkDir:       g.WorkDir,
+		GameID:        g.GameID,
+		ProtonPath:    g.ProtonPath,
+		PrefixPath:    g.PrefixPath,
+		MangoHud:      g.MangoHud,
+		Sandbox:       g.Sandbox,
+	}
+}
+
 // AppConfig holds global launcher preferences.
 type AppConfig struct {
-	DefaultProtonPath string        `json:"default_proton_path,omitempty"`
-	DefaultPrefixDir  string        `json:"default_prefix_dir"`
-	ProtonSearchDirs  []string      `json:"proton_search_dirs,omitempty"`
-	DefaultSandbox    SandboxConfig `json:"default_sandbox"`
+	DefaultProtonPath string         `json:"default_proton_path,omitempty"`
+	DefaultPrefixDir  string         `json:"default_prefix_dir"`
+	ProtonSearchDirs  []string       `json:"proton_search_dirs,omitempty"`
+	DefaultSandbox    sandbox.Config `json:"default_sandbox"`
 }
 
 // Store manages persisted application settings and game entries.
@@ -92,9 +99,9 @@ func DefaultGamePrefix(prefixRoot, name string) string {
 func DefaultAppConfig() AppConfig {
 	return AppConfig{
 		DefaultPrefixDir: DefaultPrefixRoot(),
-		DefaultSandbox: SandboxConfig{
-			Enabled:     true,
-			IsolateHome: true,
+		DefaultSandbox: sandbox.Config{
+			Enabled: true,
+			Level:   sandbox.LevelBalanced,
 		},
 	}
 }
@@ -107,10 +114,9 @@ func NewDefaultGame(cfg AppConfig, id, name string) Game {
 		GameID:     "umu-default",
 		ProtonPath: cfg.DefaultProtonPath,
 		PrefixPath: DefaultGamePrefix(cfg.DefaultPrefixDir, name),
-		Sandbox: SandboxConfig{
-			Enabled:        cfg.DefaultSandbox.Enabled,
-			IsolateHome:    cfg.DefaultSandbox.IsolateHome,
-			DisableNetwork: cfg.DefaultSandbox.DisableNetwork,
+		Sandbox: sandbox.Config{
+			Enabled: cfg.DefaultSandbox.Enabled,
+			Level:   cfg.DefaultSandbox.EffectiveLevel(),
 		},
 	}
 }

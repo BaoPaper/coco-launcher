@@ -74,7 +74,7 @@ func run(args []string) int {
 			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
 			return 1
 		}
-		spec, err := sandbox.BuildCommand(game, ctx)
+		spec, err := sandbox.BuildCommand(game.SandboxTarget(), ctx)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "coco-launcher: %v\n", err)
 			return 1

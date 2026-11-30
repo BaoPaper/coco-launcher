@@ -482,7 +482,7 @@ func (s *State) openPreview(g *config.Game) {
 		s.previewOpen = true
 		return
 	}
-	spec, err := sandbox.BuildCommand(*g, ctx)
+	spec, err := sandbox.BuildCommand(g.SandboxTarget(), ctx)
 	if err != nil {
 		s.previewCmd = ""
 		s.previewErr = err.Error()
