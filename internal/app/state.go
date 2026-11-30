@@ -1,6 +1,8 @@
 package app
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -48,12 +50,14 @@ type State struct {
 	editIsNew        bool
 	editShowAdvanced bool
 	draftPrefixAuto  bool
+	prefixHint       string
 	draft            config.Game
 
 	// Global settings modal state.
 	settingsOpen bool
 	draftCfg     config.AppConfig
 	newScanDir   string
+	scanHint     string
 	protonMgr    protonManagerState
 
 	// Auxiliary modals & alerts.
@@ -223,13 +227,15 @@ func (s *State) iconForGame(g config.Game) *ui.Bitmap {
 }
 
 func iconDestPath(iconsDir, exePath string) string {
-	base := filepath.Base(strings.TrimSpace(exePath))
+	cleanExe := filepath.Clean(strings.TrimSpace(exePath))
+	base := filepath.Base(cleanExe)
 	stem := strings.TrimSuffix(base, filepath.Ext(base))
 	stem = strings.TrimSpace(stem)
 	if stem == "" || stem == "." || stem == ".." {
 		stem = "icon"
 	}
-	return filepath.Join(iconsDir, stem+".png")
+	sum := sha256.Sum256([]byte(cleanExe))
+	return filepath.Join(iconsDir, fmt.Sprintf("%s-%s.png", stem, hex.EncodeToString(sum[:4])))
 }
 
 func (s *State) backfillMissingIcons() {
@@ -356,6 +362,8 @@ func (s *State) openAddGame() {
 	s.editIsNew = true
 	s.editShowAdvanced = false
 	s.draftPrefixAuto = true
+	s.prefixHint = ""
+	s.editScroll = ui.ScrollState{}
 	s.editOpen = true
 }
 
@@ -367,6 +375,8 @@ func (s *State) openEditGame(g *config.Game) {
 	s.editIsNew = false
 	s.editShowAdvanced = false
 	s.draftPrefixAuto = false
+	s.prefixHint = ""
+	s.editScroll = ui.ScrollState{}
 	s.editOpen = true
 }
 
@@ -374,8 +384,13 @@ func (s *State) syncDraftPrefixFromName() {
 	if !s.editIsNew || !s.draftPrefixAuto {
 		return
 	}
-	if p := config.DefaultGamePrefix(s.cfg.DefaultPrefixDir, s.draft.Name); p != "" {
+	key := "未命名游戏"
+	if strings.TrimSpace(s.draft.Name) != "" {
+		key = config.NextID(s.games, s.draft.Name)
+	}
+	if p := config.DefaultGamePrefix(s.cfg.DefaultPrefixDir, key); p != "" {
 		s.draft.PrefixPath = p
+		s.prefixHint = ""
 	}
 }
 
@@ -403,18 +418,20 @@ func (s *State) saveDraftGame() {
 			}
 		}
 	}
+	config.SortGames(s.games)
 	if err := s.store.SaveGames(s.games); err != nil {
 		s.notifyErr(fmt.Sprintf("保存失败: %v", err))
 		return
 	}
 	s.editOpen = false
-	s.notify("配置已保存")
 }
 
 func (s *State) openSettings() {
 	s.draftCfg = s.cfg
 	s.draftCfg.ProtonSearchDirs = append([]string(nil), s.cfg.ProtonSearchDirs...)
 	s.newScanDir = ""
+	s.scanHint = ""
+	s.cfgScroll = ui.ScrollState{}
 	s.settingsOpen = true
 }
 
@@ -426,7 +443,6 @@ func (s *State) saveSettings() {
 	}
 	s.rescanProtons()
 	s.settingsOpen = false
-	s.notify("全局设置已保存")
 }
 
 func (s *State) deleteSelectedGame() {
@@ -489,9 +505,7 @@ func (s *State) stopGame(g *config.Game) {
 	}
 	if err := s.runner.Stop(g.ID); err != nil {
 		s.notifyErr(fmt.Sprintf("停止失败: %v", err))
-		return
 	}
-	s.notify(fmt.Sprintf("正在停止 %s...", g.Name))
 }
 
 func (s *State) openPreview(g *config.Game) {
@@ -547,7 +561,7 @@ func (s *State) createDraftPrefixDir() {
 		s.notifyErr(fmt.Sprintf("初始化前缀用户目录失败: %v", err))
 		return
 	}
-	s.notify("前缀目录已创建")
+	s.prefixHint = "前缀目录已创建"
 }
 
 func (s *State) copyToClipboard(text, successMsg string) {

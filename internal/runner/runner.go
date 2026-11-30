@@ -21,6 +21,7 @@ const maxLogLines = 1500
 type Runner struct {
 	mu       sync.Mutex
 	running  map[string]*activeProcess
+	starting map[string]bool
 	logs     map[string][]string
 	onChange func()
 	onExit   func(gameID string, elapsedSeconds int64)
@@ -40,6 +41,7 @@ type activeProcess struct {
 func New(onChange func(), onExit func(gameID string, elapsedSeconds int64)) *Runner {
 	return &Runner{
 		running:  make(map[string]*activeProcess),
+		starting: make(map[string]bool),
 		logs:     make(map[string][]string),
 		onChange: onChange,
 		onExit:   onExit,
@@ -51,7 +53,7 @@ func (r *Runner) IsRunning(gameID string) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	_, ok := r.running[gameID]
-	return ok
+	return ok || r.starting[gameID]
 }
 
 // SessionElapsed returns how long the current session has been running, or 0 if idle.
@@ -86,11 +88,21 @@ func (r *Runner) ClearLogs(gameID string) {
 // Launch starts the game (or auxiliary command if targetArgs is non-empty) asynchronously.
 func (r *Runner) Launch(game config.Game, targetArgs ...string) error {
 	r.mu.Lock()
-	if _, busy := r.running[game.ID]; busy {
+	if _, busy := r.running[game.ID]; busy || r.starting[game.ID] {
 		r.mu.Unlock()
 		return fmt.Errorf("game %q is already running", game.Name)
 	}
+	r.starting[game.ID] = true
 	r.mu.Unlock()
+
+	clearStarting := true
+	defer func() {
+		if clearStarting {
+			r.mu.Lock()
+			delete(r.starting, game.ID)
+			r.mu.Unlock()
+		}
+	}()
 
 	ctx, err := sandbox.ResolveHostContext(sandbox.HostContext{})
 	if err != nil {
@@ -139,7 +151,9 @@ func (r *Runner) Launch(game config.Game, targetArgs ...string) error {
 		isGame:    isGame,
 	}
 	r.mu.Lock()
+	delete(r.starting, game.ID)
 	r.running[game.ID] = proc
+	clearStarting = false
 	r.mu.Unlock()
 	r.notify()
 
@@ -193,7 +207,10 @@ func (r *Runner) Stop(gameID string) error {
 
 	go func() {
 		time.Sleep(3 * time.Second)
-		if r.IsRunning(gameID) {
+		r.mu.Lock()
+		stillSame := r.running[gameID] == proc
+		r.mu.Unlock()
+		if stillSame {
 			r.appendLog(gameID, fmt.Sprintf("[%s] process still alive, sending SIGKILL...", time.Now().Format("15:04:05")))
 			_ = syscall.Kill(-pgid, syscall.SIGKILL)
 		}
@@ -210,6 +227,10 @@ func (r *Runner) streamPipe(gameID string, pipe io.Reader, wg *sync.WaitGroup) {
 		if line != "" {
 			r.appendLog(gameID, line)
 		}
+	}
+	if err := scanner.Err(); err != nil {
+		r.appendLog(gameID, fmt.Sprintf("[warn] log stream interrupted: %v", err))
+		_, _ = io.Copy(io.Discard, pipe)
 	}
 }
 

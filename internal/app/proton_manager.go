@@ -120,6 +120,16 @@ func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
 			var availNames []string
 			for i := range results {
 				st := results[i]
+				if s.protonMgr.tasks[latestTaskKey(st.Kind)] != nil {
+					continue
+				}
+				if st.Installed && st.NeedsUpdate && st.Latest != nil {
+					if curVer := proton.InstalledVersion(st.LatestDir); curVer != "" &&
+						proton.NormalizeVersion(curVer) == proton.NormalizeVersion(st.Latest.TagName) {
+						st.InstalledVersion = curVer
+						st.NeedsUpdate = false
+					}
+				}
 				stCopy := st
 				s.protonMgr.latest[st.Kind] = &stCopy
 				if st.Err != nil || st.Latest == nil {
@@ -261,11 +271,11 @@ func (s *State) startDownloadLatest(kind proton.VariantKind, auto bool) *protonD
 				}
 			})
 		})
+		task.err = err
 		if s.win == nil {
 			return
 		}
 		s.win.Update(func() {
-			task.err = err
 			delete(s.protonMgr.tasks, key)
 			if err != nil {
 				if !errors.Is(err, context.Canceled) && !auto {
@@ -337,11 +347,11 @@ func (s *State) startDownloadRelease(rel proton.Release) {
 				}
 			})
 		})
+		task.err = err
 		if s.win == nil {
 			return
 		}
 		s.win.Update(func() {
-			task.err = err
 			delete(s.protonMgr.tasks, key)
 			if err != nil {
 				if !errors.Is(err, context.Canceled) {
@@ -578,7 +588,11 @@ func (s *State) protonManagerModalView(c *ui.Context) {
 						return
 					}
 
-					searchDirs := proton.AllSearchDirs(s.cfg.ProtonSearchDirs...)
+					extraDirs := s.cfg.ProtonSearchDirs
+					if s.settingsOpen {
+						extraDirs = s.draftCfg.ProtonSearchDirs
+					}
+					searchDirs := proton.AllSearchDirs(extraDirs...)
 					for _, rel := range rels {
 						s.protonReleaseRowView(c, rel, searchDirs, managedDir)
 					}

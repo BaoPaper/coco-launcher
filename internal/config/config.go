@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	"coco-launcher/internal/mangohud"
 	"coco-launcher/internal/sandbox"
@@ -110,12 +111,16 @@ func DefaultAppConfig() AppConfig {
 
 // NewDefaultGame creates a Game pre-populated with global defaults.
 func NewDefaultGame(cfg AppConfig, id, name string) Game {
+	prefixKey := id
+	if strings.TrimSpace(name) == "" {
+		prefixKey = "未命名游戏"
+	}
 	return Game{
 		ID:         id,
 		Name:       name,
 		GameID:     "umu-default",
 		ProtonPath: cfg.DefaultProtonPath,
-		PrefixPath: DefaultGamePrefix(cfg.DefaultPrefixDir, name),
+		PrefixPath: DefaultGamePrefix(cfg.DefaultPrefixDir, prefixKey),
 		Sandbox: sandbox.Config{
 			Enabled: cfg.DefaultSandbox.Enabled,
 			Level:   cfg.DefaultSandbox.EffectiveLevel(),
@@ -210,10 +215,15 @@ func (s *Store) LoadGames() ([]Game, error) {
 	if err := json.Unmarshal(data, &games); err != nil {
 		return nil, fmt.Errorf("parse games: %w", err)
 	}
+	SortGames(games)
+	return games, nil
+}
+
+// SortGames sorts game entries alphabetically by display name.
+func SortGames(games []Game) {
 	sort.SliceStable(games, func(i, j int) bool {
 		return strings.ToLower(games[i].Name) < strings.ToLower(games[j].Name)
 	})
-	return games, nil
 }
 
 // SaveGames atomically writes all game entries.
@@ -267,19 +277,14 @@ func Slugify(name string) string {
 	prevDash := false
 	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
 		switch {
-		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
-			b.WriteRune(r)
-			prevDash = false
 		case r == '-' || r == '_' || r == ' ' || r == '.':
 			if !prevDash && b.Len() > 0 {
 				b.WriteByte('-')
 				prevDash = true
 			}
-		default:
-			if r >= 0x4e00 && r <= 0x9fff {
-				b.WriteRune(r)
-				prevDash = false
-			}
+		case unicode.IsLetter(r) || unicode.IsDigit(r):
+			b.WriteRune(r)
+			prevDash = false
 		}
 	}
 	return strings.Trim(b.String(), "-")

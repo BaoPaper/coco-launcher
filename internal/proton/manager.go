@@ -179,8 +179,14 @@ type apiRelease struct {
 
 var (
 	apiClient      = &http.Client{Timeout: 30 * time.Second}
-	downloadClient = &http.Client{}
+	downloadClient = newDownloadClient()
 )
+
+func newDownloadClient() *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.ResponseHeaderTimeout = 30 * time.Second
+	return &http.Client{Transport: tr}
+}
 
 func checkAPIResponse(resp *http.Response) error {
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
@@ -509,12 +515,30 @@ func FindInstalledPath(searchDirs []string, rel Release) string {
 				}
 				continue
 			}
-			if targetNorm != "" && Validate(full) == nil && NormalizeVersion(InstalledVersion(full)) == targetNorm {
-				return full
+			if targetNorm != "" && Validate(full) == nil {
+				if iv := InstalledVersion(full); matchesVariantVersion(rel.Kind, iv) && NormalizeVersion(iv) == targetNorm {
+					return full
+				}
 			}
 		}
 	}
 	return ""
+}
+
+func matchesVariantVersion(kind VariantKind, ver string) bool {
+	lower := strings.ToLower(strings.TrimSpace(ver))
+	for _, v := range Variants {
+		if v.Kind == kind {
+			continue
+		}
+		if v.TagPrefix != "" && strings.Contains(lower, strings.ToLower(v.TagPrefix)) {
+			return false
+		}
+		if strings.Contains(lower, strings.ToLower(v.Label)) {
+			return false
+		}
+	}
+	return true
 }
 
 func matchVersionBoundary(haystack, needle string) bool {
@@ -774,6 +798,10 @@ func extractTarStream(ctx context.Context, r io.Reader, destDir string) error {
 	tr := tar.NewReader(r)
 	cleanBase := filepath.Clean(destDir)
 	prefixWithSep := cleanBase + string(filepath.Separator)
+	resolvedBase, err := filepath.EvalSymlinks(cleanBase)
+	if err != nil {
+		resolvedBase = cleanBase
+	}
 
 	type pendingLink struct {
 		target string
@@ -807,13 +835,20 @@ func extractTarStream(ctx context.Context, r io.Reader, destDir string) error {
 
 		switch hdr.Typeflag {
 		case tar.TypeDir:
+			if err := ensureSafeExtractParent(resolvedBase, cleanBase, target); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err
 			}
 		case tar.TypeReg:
+			if err := ensureSafeExtractParent(resolvedBase, cleanBase, filepath.Dir(target)); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
+			_ = os.Remove(target)
 			mode := os.FileMode(hdr.Mode) & 0o777
 			if mode == 0 {
 				mode = 0o644
@@ -831,6 +866,9 @@ func extractTarStream(ctx context.Context, r io.Reader, destDir string) error {
 				return closeErr
 			}
 		case tar.TypeSymlink:
+			if err := ensureSafeExtractParent(resolvedBase, cleanBase, filepath.Dir(target)); err != nil {
+				return err
+			}
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
@@ -852,6 +890,12 @@ func extractTarStream(ctx context.Context, r io.Reader, destDir string) error {
 	}
 
 	for _, hl := range hardlinks {
+		if err := ensureSafeExtractParent(resolvedBase, cleanBase, filepath.Dir(hl.link)); err != nil {
+			return err
+		}
+		if err := ensureSafeExtractParent(resolvedBase, cleanBase, hl.target); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(filepath.Dir(hl.link), 0o755); err != nil {
 			return err
 		}
@@ -861,6 +905,30 @@ func extractTarStream(ctx context.Context, r io.Reader, destDir string) error {
 		}
 	}
 	return nil
+}
+
+func ensureSafeExtractParent(resolvedBase, cleanBase, target string) error {
+	cur := filepath.Clean(target)
+	for {
+		if _, err := os.Lstat(cur); err == nil {
+			resolved, err := filepath.EvalSymlinks(cur)
+			if err != nil {
+				return fmt.Errorf("解析解压路径失败: %w", err)
+			}
+			if resolved != resolvedBase && !strings.HasPrefix(resolved, resolvedBase+string(filepath.Separator)) {
+				return fmt.Errorf("压缩包符号链接越界: %q", target)
+			}
+			return nil
+		}
+		if cur == cleanBase {
+			return nil
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return fmt.Errorf("压缩包路径越界: %q", target)
+		}
+		cur = parent
+	}
 }
 
 func singleRootDir(tmpDir string) (string, error) {

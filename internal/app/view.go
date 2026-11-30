@@ -110,7 +110,10 @@ func (s *State) sidebarView(c *ui.Context) {
 					}
 				})
 				if row.Clicked() {
-					s.selectedID = g.ID
+					if s.selectedID != g.ID {
+						s.selectedID = g.ID
+						s.detailScroll = ui.ScrollState{}
+					}
 				}
 			}
 
@@ -152,7 +155,7 @@ func (s *State) emptyStateView(c *ui.Context) {
 			ui.Image(c, s.appSVG).Size(72, 72).Fit(ui.Contain)
 		}
 		ui.Text(c, "Coco").FontSize(26).Bold()
-		ui.Text(c, "轻量化 Proton 游戏启动器 · 原生 bubblewrap 沙盒隔离").TextColor(t.TextMuted)
+		ui.Text(c, "轻量化 Proton 游戏启动器 · 原生沙盒隔离").TextColor(t.TextMuted)
 		ui.Row(c).Gap(10).Children(func() {
 			if ui.PrimaryButton(c, "+ 添加第一个游戏").Padding(8, 16).Clicked() {
 				s.openAddGame()
@@ -333,6 +336,7 @@ func (s *State) buildGameActionMenu(c *ui.Context, m *ui.Menu, g *config.Game, r
 		logLabel = fmt.Sprintf("查看运行日志 (%d)", n)
 	}
 	if m.Item(logLabel).Icon(s.icons.mTerminal).Chosen() {
+		s.logScroll = ui.ScrollState{}
 		s.logsOpen = true
 	}
 	if m.Item("预览启动命令").Icon(s.icons.mCode).Chosen() {
@@ -498,18 +502,25 @@ func (s *State) editGameModalView(c *ui.Context) {
 					}).Error(protonWarn)
 
 					ui.Field(c, "Wine 前缀", func() {
-						ui.Row(c).FillWidth().Gap(8).Children(func() {
-							if ui.TextInput(c, &s.draft.PrefixPath).Placeholder("/path/to/prefix").Grow(1).Changed() {
-								s.draftPrefixAuto = false
-							}
-							if ui.Button(c, "浏览...").Clicked() {
-								s.pickDir("选择 Wine 前缀目录", s.draft.PrefixPath, func(path string) {
-									s.draft.PrefixPath = path
+						ui.Column(c).FillWidth().Gap(4).Children(func() {
+							ui.Row(c).FillWidth().Gap(8).Children(func() {
+								if ui.TextInput(c, &s.draft.PrefixPath).Placeholder("/path/to/prefix").Grow(1).Changed() {
 									s.draftPrefixAuto = false
-								})
-							}
-							if ui.Button(c, "创建").Clicked() {
-								s.createDraftPrefixDir()
+									s.prefixHint = ""
+								}
+								if ui.Button(c, "浏览...").Clicked() {
+									s.pickDir("选择 Wine 前缀目录", s.draft.PrefixPath, func(path string) {
+										s.draft.PrefixPath = path
+										s.draftPrefixAuto = false
+										s.prefixHint = ""
+									})
+								}
+								if ui.Button(c, "创建").Clicked() {
+									s.createDraftPrefixDir()
+								}
+							})
+							if s.prefixHint != "" {
+								ui.Text(c, s.prefixHint).FontSize(11).TextColor(t.Success)
 							}
 						})
 					})
@@ -603,22 +614,27 @@ func (s *State) settingsModalView(c *ui.Context) {
 					ui.Text(c, "路径与 Proton 目录").FontSize(13).FontWeight(600)
 					ui.Form(c, func() {
 						ui.Field(c, "默认 Proton", func() {
-							ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
-								if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
-									if p, ok := s.protonPathForLabel(choice); ok {
-										s.draftCfg.DefaultProtonPath = p
+							ui.Column(c).FillWidth().Gap(4).Children(func() {
+								ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+									if ui.Select(c, &choice, protonOpts).Grow(1).Changed() {
+										if p, ok := s.protonPathForLabel(choice); ok {
+											s.draftCfg.DefaultProtonPath = p
+										}
 									}
-								}
-								if ui.Button(c, "重新扫描").Clicked() {
-									s.rescanProtonsWith(s.draftCfg.ProtonSearchDirs...)
-									s.notify(fmt.Sprintf("已发现 %d 个本地 Proton", len(s.protons)))
-								}
-								mgrLabel := "管理 / 下载"
-								if hasBadge {
-									mgrLabel = "管理 (" + badgeText + ")"
-								}
-								if ui.Button(c, mgrLabel).Clicked() {
-									s.openProtonManager()
+									if ui.Button(c, "重新扫描").Clicked() {
+										s.rescanProtonsWith(s.draftCfg.ProtonSearchDirs...)
+										s.scanHint = fmt.Sprintf("已发现 %d 个本地 Proton", len(s.protons))
+									}
+									mgrLabel := "管理 / 下载"
+									if hasBadge {
+										mgrLabel = "管理 (" + badgeText + ")"
+									}
+									if ui.Button(c, mgrLabel).Clicked() {
+										s.openProtonManager()
+									}
+								})
+								if s.scanHint != "" {
+									ui.Text(c, s.scanHint).FontSize(11).TextColor(t.TextMuted)
 								}
 							})
 						})
