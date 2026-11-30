@@ -7,6 +7,7 @@
 3. 保持模块化：按职责拆分代码，不把逻辑全堆回 `config` 或单个 UI 文件。
 4. UI 约定：游戏概览页只读；界面避免出现 `bwrap` 等底层实现词；少用冗余 toast，优先在对应控件上内联反馈状态。
 5. Git：仅在用户明确要求时创建本地 commit，不要主动 `git push`。
+6. MyGo 文档：查阅 MyGo（`github.com/egoist/mygo`）API 时优先使用 `direnv exec . go doc` 获取准确的本地文档。
 
 ## 代码结构规范
 
