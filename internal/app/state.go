@@ -480,8 +480,6 @@ func (s *State) launchGameDirect(g *config.Game, targetArgs ...string) {
 	}
 	if len(targetArgs) > 0 {
 		s.notify(fmt.Sprintf("已启动 %s (%s)", g.Name, strings.Join(targetArgs, " ")))
-	} else {
-		s.notify(fmt.Sprintf("正在启动 %s", g.Name))
 	}
 }
 

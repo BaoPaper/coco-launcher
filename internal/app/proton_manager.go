@@ -36,15 +36,17 @@ type protonManagerState struct {
 	fetching        map[proton.VariantKind]bool
 	fetchErr        map[proton.VariantKind]string
 	tasks           map[string]*protonDownloadTask
+	preparing       map[string]*protonDownloadTask
 }
 
 func newProtonManagerState() protonManagerState {
 	return protonManagerState{
-		latest:   make(map[proton.VariantKind]*proton.LatestStatus),
-		releases: make(map[proton.VariantKind][]proton.Release),
-		fetching: make(map[proton.VariantKind]bool),
-		fetchErr: make(map[proton.VariantKind]string),
-		tasks:    make(map[string]*protonDownloadTask),
+		latest:    make(map[proton.VariantKind]*proton.LatestStatus),
+		releases:  make(map[proton.VariantKind][]proton.Release),
+		fetching:  make(map[proton.VariantKind]bool),
+		fetchErr:  make(map[proton.VariantKind]string),
+		tasks:     make(map[string]*protonDownloadTask),
+		preparing: make(map[string]*protonDownloadTask),
 	}
 }
 
@@ -379,8 +381,36 @@ func (s *State) removeManagedProton(targetDir, label string) {
 	s.notify(fmt.Sprintf("已移除 %s", label))
 }
 
+func (s *State) isPreparingLaunch(gameID string) bool {
+	return s.protonMgr.preparing[gameID] != nil
+}
+
+func (s *State) launchButtonLabel(gameID string) (string, bool) {
+	task := s.protonMgr.preparing[gameID]
+	if task == nil {
+		return "启动游戏", false
+	}
+	if task.total > 0 && task.downloaded >= task.total {
+		return "正在解压 Proton...", true
+	}
+	if task.total > 0 {
+		pct := float64(task.downloaded) / float64(task.total) * 100
+		if pct > 100 {
+			pct = 100
+		}
+		return fmt.Sprintf("更新 Proton %.0f%%", pct), true
+	}
+	if task.downloaded > 0 {
+		return fmt.Sprintf("更新 Proton (%s)", formatByteSize(task.downloaded)), true
+	}
+	return "检查更新中...", true
+}
+
 func (s *State) prepareProtonAndLaunch(g *config.Game, targetArgs ...string) {
 	if g == nil {
+		return
+	}
+	if s.protonMgr.preparing[g.ID] != nil {
 		return
 	}
 	managedDir := s.managedProtonDir()
@@ -392,16 +422,14 @@ func (s *State) prepareProtonAndLaunch(g *config.Game, targetArgs ...string) {
 	}
 
 	spec, _ := proton.SpecForKind(kind)
-	if needsDownload {
-		s.notify(fmt.Sprintf("正在下载 %s...", spec.LatestDirName))
-	} else {
-		s.notify(fmt.Sprintf("正在检查 %s 更新...", spec.LatestDirName))
-	}
-
 	task := s.startDownloadLatest(kind, true)
 	if task == nil {
 		s.launchGameDirect(g, targetArgs...)
 		return
+	}
+	s.protonMgr.preparing[g.ID] = task
+	if s.win != nil {
+		s.win.Invalidate()
 	}
 
 	gameID := g.ID
@@ -411,6 +439,7 @@ func (s *State) prepareProtonAndLaunch(g *config.Game, targetArgs ...string) {
 			return
 		}
 		s.win.Update(func() {
+			delete(s.protonMgr.preparing, gameID)
 			var current *config.Game
 			for i := range s.games {
 				if s.games[i].ID == gameID {
@@ -426,7 +455,6 @@ func (s *State) prepareProtonAndLaunch(g *config.Game, targetArgs ...string) {
 					return
 				}
 				if proton.Validate(current.ProtonPath) == nil {
-					s.notify(fmt.Sprintf("检查更新失败，使用本地 %s 启动", spec.LatestDirName))
 					s.launchGameDirect(current, targetArgs...)
 					return
 				}

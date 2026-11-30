@@ -236,13 +236,21 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 					if stopBtn.Clicked() {
 						s.stopGame(g)
 					}
+				} else if launchLabel, preparing := s.launchButtonLabel(g.ID); preparing {
+					playBtn := ui.ButtonBase(c).Padding(9, 22).Radius(9).Gap(8).AlignItems(ui.Center).
+						Background(t.Accent.Mix(ui.Color{A: 255}, 0.12)).TextColor(t.AccentText).
+						Disabled(true).DimDisabled(false)
+					playBtn.Children(func() {
+						ui.Spinner(c).TextColor(t.AccentText)
+						ui.Text(c, launchLabel).FontSize(14).FontWeight(600).TextColor(t.AccentText)
+					})
 				} else {
 					playBtn := ui.PrimaryButton(c, "").Padding(9, 22).Radius(9).Gap(8)
 					playBtn.Children(func() {
 						if s.icons.play != nil {
 							ui.Icon(c, s.icons.play).Size(14, 14)
 						}
-						ui.Text(c, "启动游戏").FontSize(14).FontWeight(600)
+						ui.Text(c, launchLabel).FontSize(14).FontWeight(600)
 					})
 					if playBtn.Clicked() {
 						s.launchGame(g)
@@ -263,7 +271,7 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 				}
 
 				ui.PopoverMenuButton(c, "更多操作", func(m *ui.Menu) {
-					s.buildGameActionMenu(c, m, g, running)
+					s.buildGameActionMenu(c, m, g, running || s.isPreparingLaunch(g.ID))
 				}).Padding(9, 14).Radius(9).FontSize(13)
 			})
 		})
