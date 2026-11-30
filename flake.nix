@@ -87,7 +87,9 @@
             nativeBuildInputs = [ pkgs.makeWrapper ];
 
             postInstall = ''
-              wrapProgram $out/bin/coco-launcher \
+              mkdir -p $out/libexec
+              mv $out/bin/coco-launcher $out/libexec/coco-launcher
+              makeWrapper $out/libexec/coco-launcher $out/bin/coco-launcher \
                 --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.umu-launcher pkgs.bubblewrap pkgs.mangohud ]} \
                 --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
                 --prefix XDG_DATA_DIRS : ${pkgs.lib.escapeShellArg gsettingsDataDirs}
