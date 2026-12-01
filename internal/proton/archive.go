@@ -20,9 +20,31 @@ import (
 
 const downloadIdleTimeout = 45 * time.Second
 
+// InstallStage identifies the current phase of a Proton update or installation.
+type InstallStage string
+
+const (
+	StageChecking    InstallStage = "checking"
+	StageDownloading InstallStage = "downloading"
+	StageInstalling  InstallStage = "installing"
+)
+
+// InstallProgress reports the current stage and byte progress of a Proton install or update.
+type InstallProgress struct {
+	Stage      InstallStage
+	Downloaded int64
+	Total      int64
+}
+
+func reportInstallProgress(fn func(InstallProgress), p InstallProgress) {
+	if fn != nil {
+		fn(p)
+	}
+}
+
 // EnsureLatest ensures the rolling Latest directory for kind is installed and up to date.
 // Returns (protonDir, updated, release, err).
-func EnsureLatest(ctx context.Context, managedDir string, kind VariantKind, progress func(downloaded, total int64)) (string, bool, Release, error) {
+func EnsureLatest(ctx context.Context, managedDir string, kind VariantKind, progress func(InstallProgress)) (string, bool, Release, error) {
 	spec, ok := SpecForKind(kind)
 	if !ok {
 		return "", false, Release{}, fmt.Errorf("unknown proton variant %q", kind)
@@ -32,6 +54,7 @@ func EnsureLatest(ctx context.Context, managedDir string, kind VariantKind, prog
 	}
 
 	protonDir := filepath.Join(managedDir, spec.LatestDirName)
+	reportInstallProgress(progress, InstallProgress{Stage: StageChecking})
 	rel, err := FetchLatestRelease(ctx, kind)
 	if err != nil {
 		return protonDir, false, Release{}, err
@@ -56,7 +79,7 @@ func InstallRelease(
 	rel Release,
 	destName string,
 	rewriteVDF bool,
-	progress func(downloaded, total int64),
+	progress func(InstallProgress),
 ) (string, error) {
 	if strings.TrimSpace(managedDir) == "" {
 		return "", fmt.Errorf("managed proton directory is empty")
@@ -81,6 +104,8 @@ func InstallRelease(
 
 	dlCtx, dlCancel := context.WithCancel(ctx)
 	defer dlCancel()
+
+	reportInstallProgress(progress, InstallProgress{Stage: StageDownloading, Total: rel.AssetSize})
 
 	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, rel.DownloadURL, nil)
 	if err != nil {
@@ -118,6 +143,15 @@ func InstallRelease(
 		}
 		return "", err
 	}
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	reportInstallProgress(progress, InstallProgress{
+		Stage:      StageInstalling,
+		Downloaded: reader.downloaded,
+		Total:      total,
+	})
 
 	extractedRoot, err := singleRootDir(tmpDir)
 	if err != nil {
@@ -130,6 +164,9 @@ func InstallRelease(
 		if err := RewriteCompatibilityToolVDF(extractedRoot, destName); err != nil {
 			return "", fmt.Errorf("写入 compatibilitytool.vdf 失败: %w", err)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return "", err
 	}
 
 	if err := replaceDirAtomic(extractedRoot, destPath); err != nil {
@@ -189,7 +226,7 @@ type progressReader struct {
 	total      int64
 	downloaded int64
 	lastReport time.Time
-	progress   func(downloaded, total int64)
+	progress   func(InstallProgress)
 }
 
 func (p *progressReader) Read(buf []byte) (int, error) {
@@ -200,7 +237,11 @@ func (p *progressReader) Read(buf []byte) (int, error) {
 			now := time.Now()
 			if err == io.EOF || now.Sub(p.lastReport) >= 120*time.Millisecond {
 				p.lastReport = now
-				p.progress(p.downloaded, p.total)
+				p.progress(InstallProgress{
+					Stage:      StageDownloading,
+					Downloaded: p.downloaded,
+					Total:      p.total,
+				})
 			}
 		}
 	}

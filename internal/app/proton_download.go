@@ -12,15 +12,35 @@ import (
 )
 
 type protonDownloadTask struct {
-	key        string
-	label      string
-	kind       proton.VariantKind
-	isLatest   bool
-	downloaded int64
-	total      int64
-	cancel     context.CancelFunc
-	doneCh     chan struct{}
-	err        error
+	key              string
+	label            string
+	kind             proton.VariantKind
+	isLatest         bool
+	stage            proton.InstallStage
+	downloaded       int64
+	total            int64
+	startedAt        time.Time
+	speedSampleAt    time.Time
+	speedSampleBytes int64
+	speedBPS         float64
+	canceled         bool
+	cancel           context.CancelFunc
+	doneCh           chan struct{}
+	err              error
+}
+
+func (t *protonDownloadTask) canCancel() bool {
+	return t != nil && !t.canceled && t.stage != proton.StageInstalling
+}
+
+func (t *protonDownloadTask) requestCancel() {
+	if !t.canCancel() {
+		return
+	}
+	t.canceled = true
+	if t.cancel != nil {
+		t.cancel()
+	}
 }
 
 func latestTaskKey(kind proton.VariantKind) string {
@@ -35,8 +55,9 @@ func (s *State) startProtonTask(
 	key, label string,
 	kind proton.VariantKind,
 	isLatest bool,
+	initialStage proton.InstallStage,
 	initialTotal int64,
-	run func(ctx context.Context, progress func(downloaded, total int64)) error,
+	run func(ctx context.Context, progress func(proton.InstallProgress)) error,
 	onSuccess func(),
 	onError func(err error),
 ) *protonDownloadTask {
@@ -46,13 +67,15 @@ func (s *State) startProtonTask(
 
 	ctx, cancel := context.WithCancel(context.Background())
 	task := &protonDownloadTask{
-		key:      key,
-		label:    label,
-		kind:     kind,
-		isLatest: isLatest,
-		total:    initialTotal,
-		cancel:   cancel,
-		doneCh:   make(chan struct{}),
+		key:       key,
+		label:     label,
+		kind:      kind,
+		isLatest:  isLatest,
+		stage:     initialStage,
+		total:     initialTotal,
+		startedAt: time.Now(),
+		cancel:    cancel,
+		doneCh:    make(chan struct{}),
 	}
 	s.protonMgr.tasks[key] = task
 	if s.win != nil {
@@ -62,14 +85,14 @@ func (s *State) startProtonTask(
 
 	go func() {
 		defer close(task.doneCh)
-		err := run(ctx, func(downloaded, total int64) {
+		err := run(ctx, func(p proton.InstallProgress) {
 			if s.win == nil {
 				return
 			}
+			now := time.Now()
 			s.win.Update(func() {
 				if t, ok := s.protonMgr.tasks[key]; ok {
-					t.downloaded = downloaded
-					t.total = total
+					t.applyProgress(p, now)
 				}
 			})
 		})
@@ -101,6 +124,37 @@ func (s *State) startProtonTask(
 	return task
 }
 
+func (t *protonDownloadTask) applyProgress(p proton.InstallProgress, now time.Time) {
+	t.stage = p.Stage
+	if p.Total > 0 {
+		t.total = p.Total
+	}
+	if p.Downloaded > 0 {
+		t.downloaded = p.Downloaded
+	}
+	if p.Stage != proton.StageDownloading || p.Downloaded <= 0 {
+		return
+	}
+	if t.speedSampleAt.IsZero() {
+		t.speedSampleAt = now
+		t.speedSampleBytes = p.Downloaded
+		return
+	}
+	if dt := now.Sub(t.speedSampleAt); dt >= 750*time.Millisecond {
+		delta := p.Downloaded - t.speedSampleBytes
+		if delta >= 0 {
+			inst := float64(delta) / dt.Seconds()
+			if t.speedBPS <= 0 {
+				t.speedBPS = inst
+			} else {
+				t.speedBPS = 0.6*t.speedBPS + 0.4*inst
+			}
+		}
+		t.speedSampleAt = now
+		t.speedSampleBytes = p.Downloaded
+	}
+}
+
 func (s *State) startDownloadLatest(kind proton.VariantKind, auto bool) *protonDownloadTask {
 	key := latestTaskKey(kind)
 	if existing, ok := s.protonMgr.tasks[key]; ok {
@@ -123,8 +177,9 @@ func (s *State) startDownloadLatest(kind proton.VariantKind, auto bool) *protonD
 		spec.LatestDirName,
 		kind,
 		true,
+		proton.StageChecking,
 		0,
-		func(ctx context.Context, progress func(downloaded, total int64)) error {
+		func(ctx context.Context, progress func(proton.InstallProgress)) error {
 			var err error
 			_, updated, rel, err = proton.EnsureLatest(ctx, managedDir, kind, progress)
 			return err
@@ -169,8 +224,9 @@ func (s *State) startDownloadRelease(rel proton.Release) {
 		rel.DisplayName,
 		rel.Kind,
 		false,
+		proton.StageDownloading,
 		rel.AssetSize,
-		func(ctx context.Context, progress func(downloaded, total int64)) error {
+		func(ctx context.Context, progress func(proton.InstallProgress)) error {
 			_, err := proton.InstallRelease(ctx, managedDir, rel, rel.DisplayName, false, progress)
 			return err
 		},
@@ -222,17 +278,7 @@ func (s *State) launchButtonLabel(gameID string) (string, bool) {
 	if task == nil {
 		return "启动游戏", false
 	}
-	if task.total > 0 && task.downloaded >= task.total {
-		return "正在解压 Proton...", true
-	}
-	if task.total > 0 {
-		pct := min(100, float64(task.downloaded)/float64(task.total)*100)
-		return fmt.Sprintf("更新 Proton %.0f%%", pct), true
-	}
-	if task.downloaded > 0 {
-		return fmt.Sprintf("更新 Proton (%s)", formatByteSize(task.downloaded)), true
-	}
-	return "检查更新中...", true
+	return task.progressSnapshot().launchLabel, true
 }
 
 func (s *State) launchGame(gameID string, targetArgs ...string) {

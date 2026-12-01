@@ -37,11 +37,12 @@ func (s *State) protonManagerModalView(c *ui.Context) {
 					ui.Text(c, fmt.Sprintf("安装目录：%s", managedDir)).FontSize(11).TextColor(t.TextMuted).SingleLine()
 				})
 
+				refreshing := s.protonMgr.checkingUpdates || s.protonMgr.refreshing[kind] || s.protonMgr.fetching[kind]
 				refreshLabel := "检查更新"
-				if s.protonMgr.checkingUpdates || s.protonMgr.fetching[kind] {
+				if refreshing {
 					refreshLabel = "检查中..."
 				}
-				if ui.Button(c, refreshLabel).Shrink(0).Disabled(s.protonMgr.checkingUpdates || s.protonMgr.fetching[kind]).Clicked() {
+				if ui.Button(c, refreshLabel).Shrink(0).Disabled(refreshing).Clicked() {
 					s.rescanProtons()
 					s.refreshLatestStatus(kind, false)
 					s.fetchVariantReleases(kind)
@@ -151,9 +152,7 @@ func (s *State) protonLatestCardView(c *ui.Context, spec proton.VariantSpec, man
 			})
 
 			if task != nil {
-				if ui.Button(c, "取消").Clicked() {
-					task.cancel()
-				}
+				s.taskCancelButton(c, task, false)
 			} else if installed {
 				if st != nil && st.Err == nil && st.NeedsUpdate {
 					if ui.PrimaryButton(c, "更新").Clicked() {
@@ -206,9 +205,7 @@ func (s *State) protonReleaseRowView(c *ui.Context, rel proton.Release, managedD
 
 			switch {
 			case task != nil:
-				if ui.Button(c, "取消").Clicked() {
-					task.cancel()
-				}
+				s.taskCancelButton(c, task, false)
 			case isManaged:
 				if ui.Button(c, "删除").Clicked() {
 					s.removeManagedProton(installedPath, rel.DisplayName)
@@ -230,37 +227,10 @@ func (s *State) protonReleaseRowView(c *ui.Context, rel proton.Release, managedD
 
 func (s *State) protonTaskProgressView(c *ui.Context, task *protonDownloadTask) {
 	t := c.Theme()
-	val := -1.0
-	status := "准备下载..."
-	if task.total > 0 {
-		frac := min(1, float64(task.downloaded)/float64(task.total))
-		val = frac
-		status = fmt.Sprintf("%.0f%% (%s / %s)", frac*100, formatByteSize(task.downloaded), formatByteSize(task.total))
-	} else if task.downloaded > 0 {
-		status = fmt.Sprintf("已下载 %s...", formatByteSize(task.downloaded))
-	}
-	if task.total > 0 && task.downloaded >= task.total {
-		status = "正在解压安装..."
-		val = -1
-	}
+	snap := task.progressSnapshot()
 
 	ui.Column(c).FillWidth().Gap(4).Children(func() {
-		ui.Progress(c, val).FillWidth()
-		ui.Text(c, status).FontSize(11).TextColor(t.TextMuted)
+		ui.Progress(c, snap.value).FillWidth()
+		ui.Text(c, snap.detail).FontSize(11).TextColor(t.TextMuted)
 	})
-}
-
-func formatByteSize(n int64) string {
-	if n <= 0 {
-		return "未知大小"
-	}
-	const mb = 1024 * 1024
-	const kb = 1024
-	if n >= mb {
-		return fmt.Sprintf("%.1f MB", float64(n)/float64(mb))
-	}
-	if n >= kb {
-		return fmt.Sprintf("%.0f KB", float64(n)/float64(kb))
-	}
-	return fmt.Sprintf("%d B", n)
 }

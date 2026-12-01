@@ -12,10 +12,17 @@ import (
 )
 
 type protonManagerState struct {
-	open            bool
-	tabIndex        int
-	scroll          ui.ScrollState
-	checkingUpdates bool
+	open                bool
+	tabIndex            int
+	scroll              ui.ScrollState
+	checkingUpdates     bool
+	checkDone           int
+	checkTotal          int
+	checkLabel          string
+	taskPopoverOpen     bool
+	taskPopoverSuppress bool
+	taskPopoverScroll   ui.ScrollState
+	refreshing          map[proton.VariantKind]bool
 	latest          map[proton.VariantKind]*proton.LatestStatus
 	releases        map[proton.VariantKind][]proton.Release
 	fetching        map[proton.VariantKind]bool
@@ -26,12 +33,13 @@ type protonManagerState struct {
 
 func newProtonManagerState() protonManagerState {
 	return protonManagerState{
-		latest:    make(map[proton.VariantKind]*proton.LatestStatus),
-		releases:  make(map[proton.VariantKind][]proton.Release),
-		fetching:  make(map[proton.VariantKind]bool),
-		fetchErr:  make(map[proton.VariantKind]string),
-		tasks:     make(map[string]*protonDownloadTask),
-		preparing: make(map[string]*protonDownloadTask),
+		refreshing: make(map[proton.VariantKind]bool),
+		latest:     make(map[proton.VariantKind]*proton.LatestStatus),
+		releases:   make(map[proton.VariantKind][]proton.Release),
+		fetching:   make(map[proton.VariantKind]bool),
+		fetchErr:   make(map[proton.VariantKind]string),
+		tasks:      make(map[string]*protonDownloadTask),
+		preparing:  make(map[string]*protonDownloadTask),
 	}
 }
 
@@ -51,6 +59,16 @@ func (s *State) openProtonManager() {
 	s.ensureVariantLoaded(s.protonMgr.activeKind())
 }
 
+func (s *State) openProtonManagerKind(kind proton.VariantKind) {
+	for i, v := range proton.Variants {
+		if v.Kind == kind {
+			s.protonMgr.tabIndex = i
+			break
+		}
+	}
+	s.openProtonManager()
+}
+
 func (s *State) ensureVariantLoaded(kind proton.VariantKind) {
 	if _, ok := s.protonMgr.latest[kind]; !ok {
 		s.refreshLatestStatus(kind, false)
@@ -68,7 +86,7 @@ func (s *State) startStartupProtonCheck() {
 }
 
 func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
-	if s.protonMgr.checkingUpdates {
+	if s.protonMgr.checkingUpdates || len(proton.Variants) == 0 {
 		return
 	}
 	managedDir := s.managedProtonDir()
@@ -76,13 +94,24 @@ func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
 		return
 	}
 	s.protonMgr.checkingUpdates = true
+	s.protonMgr.checkDone = 0
+	s.protonMgr.checkTotal = len(proton.Variants)
+	s.protonMgr.checkLabel = proton.Variants[0].Label
 	if s.win != nil {
 		s.win.Invalidate()
 	}
 
 	go func() {
-		results := make([]proton.LatestStatus, 0, len(proton.Variants))
+		var availNames []string
 		for _, v := range proton.Variants {
+			if s.win == nil {
+				return
+			}
+			label := v.Label
+			s.win.Update(func() {
+				s.protonMgr.checkLabel = label
+			})
+
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			st := proton.CheckLatestUpdate(ctx, managedDir, v.Kind)
 			cancel()
@@ -92,41 +121,26 @@ func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
 				applog.Infof("proton", "checked %s: installed=%v current=%q latest=%q needsUpdate=%v",
 					v.Label, st.Installed, st.InstalledVersion, st.Latest.DisplayName, st.NeedsUpdate)
 			}
-			results = append(results, st)
+
+			if s.win == nil {
+				return
+			}
+			stCopy := st
+			s.win.Update(func() {
+				s.protonMgr.checkDone++
+				if name := s.applyLatestStatus(stCopy, autoInstallLatest); name != "" {
+					availNames = append(availNames, name)
+				}
+			})
 		}
 		if s.win == nil {
 			return
 		}
 		s.win.Update(func() {
 			s.protonMgr.checkingUpdates = false
-			var availNames []string
-			for i := range results {
-				st := results[i]
-				if s.protonMgr.tasks[latestTaskKey(st.Kind)] != nil {
-					continue
-				}
-				if st.Installed && st.NeedsUpdate && st.Latest != nil {
-					if proton.IsVersionInstalled(st.LatestDir, st.Latest.TagName) {
-						st.InstalledVersion = proton.InstalledVersion(st.LatestDir)
-						st.NeedsUpdate = false
-					}
-				}
-				stCopy := st
-				s.protonMgr.latest[st.Kind] = &stCopy
-				if st.Err != nil || st.Latest == nil {
-					continue
-				}
-				if st.Installed && st.NeedsUpdate {
-					if autoInstallLatest && s.cfg.AutoUpdateProton {
-						s.startDownloadLatest(st.Kind, true)
-					} else {
-						spec, _ := proton.SpecForKind(st.Kind)
-						availNames = append(availNames, spec.LatestDirName)
-					}
-				} else if !st.Installed && s.hasOutdatedVariantInstalled(st.Kind, *st.Latest) {
-					availNames = append(availNames, st.Latest.DisplayName)
-				}
-			}
+			s.protonMgr.checkDone = 0
+			s.protonMgr.checkTotal = 0
+			s.protonMgr.checkLabel = ""
 			if len(availNames) > 0 && !autoInstallLatest {
 				s.notify("发现可用 Proton 更新: " + strings.Join(availNames, "、"))
 			}
@@ -134,14 +148,50 @@ func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
 	}()
 }
 
+func (s *State) applyLatestStatus(st proton.LatestStatus, autoInstallLatest bool) string {
+	if s.protonMgr.tasks[latestTaskKey(st.Kind)] != nil {
+		return ""
+	}
+	if st.Installed && st.NeedsUpdate && st.Latest != nil {
+		if proton.IsVersionInstalled(st.LatestDir, st.Latest.TagName) {
+			st.InstalledVersion = proton.InstalledVersion(st.LatestDir)
+			st.NeedsUpdate = false
+		}
+	}
+	stCopy := st
+	s.protonMgr.latest[st.Kind] = &stCopy
+	if st.Err != nil || st.Latest == nil {
+		return ""
+	}
+	if st.Installed && st.NeedsUpdate {
+		if autoInstallLatest && s.cfg.AutoUpdateProton {
+			s.startDownloadLatest(st.Kind, true)
+			return ""
+		}
+		spec, _ := proton.SpecForKind(st.Kind)
+		return spec.LatestDirName
+	}
+	if !st.Installed && s.hasOutdatedVariantInstalled(st.Kind, *st.Latest) {
+		return st.Latest.DisplayName
+	}
+	return ""
+}
+
 func (s *State) hasOutdatedVariantInstalled(kind proton.VariantKind, latest proton.Release) bool {
 	return s.protonIndex.HasOutdatedVariant(kind, latest)
 }
 
 func (s *State) refreshLatestStatus(kind proton.VariantKind, autoUpdate bool) {
+	if s.protonMgr.refreshing[kind] {
+		return
+	}
 	managedDir := s.managedProtonDir()
 	if managedDir == "" {
 		return
+	}
+	s.protonMgr.refreshing[kind] = true
+	if s.win != nil {
+		s.win.Invalidate()
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
@@ -154,6 +204,7 @@ func (s *State) refreshLatestStatus(kind proton.VariantKind, autoUpdate bool) {
 			return
 		}
 		s.win.Update(func() {
+			delete(s.protonMgr.refreshing, kind)
 			stCopy := st
 			s.protonMgr.latest[kind] = &stCopy
 			if autoUpdate && st.Err == nil && st.Installed && st.NeedsUpdate {
@@ -200,6 +251,9 @@ func (s *State) fetchVariantReleases(kind proton.VariantKind) {
 func (s *State) hasProtonUpdateBadge() (text string, active bool) {
 	if len(s.protonMgr.tasks) > 0 {
 		return "下载中", true
+	}
+	if s.protonMgr.checkingUpdates || len(s.protonMgr.refreshing) > 0 {
+		return "检查中", true
 	}
 	for _, st := range s.protonMgr.latest {
 		if st != nil && st.Err == nil && st.Latest != nil {

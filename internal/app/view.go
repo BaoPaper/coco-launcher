@@ -144,7 +144,8 @@ func (s *State) sidebarView(c *ui.Context) {
 
 		ui.Divider(c)
 
-		ui.Box(c).Padding(10, 14).Children(func() {
+		ui.Column(c).FillWidth().Padding(10, 14).Gap(8).Children(func() {
+			s.backgroundTaskPillView(c)
 			if ui.Button(c, "全局设置").FillWidth().Clicked() {
 				s.openSettings()
 			}
