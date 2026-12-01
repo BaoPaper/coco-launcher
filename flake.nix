@@ -11,7 +11,7 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
-          runtimeLibs = with pkgs; [
+          runtimePath = pkgs.lib.makeLibraryPath (with pkgs; [
             gtk3
             glib
             gdk-pixbuf
@@ -26,7 +26,7 @@
             libxrandr
             wayland
             libxkbcommon
-          ];
+          ]);
           gsettingsDataDirs = pkgs.lib.concatStringsSep ":" [
             "${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name}"
             "${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name}"
@@ -35,10 +35,10 @@
             "${pkgs.shared-mime-info}/share"
           ];
         in
-        f { inherit pkgs runtimeLibs gsettingsDataDirs; });
+        f { inherit pkgs runtimePath gsettingsDataDirs; });
     in
     {
-      devShells = forAllSystems ({ pkgs, runtimeLibs, gsettingsDataDirs }: {
+      devShells = forAllSystems ({ pkgs, runtimePath, gsettingsDataDirs }: {
         default = pkgs.mkShell {
           packages = with pkgs; [
             go
@@ -56,7 +56,8 @@
             shared-mime-info
           ];
 
-          LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
+          CGO_ENABLED = "0";
+          GOFLAGS = "-ldflags=-r=${runtimePath}";
 
           shellHook = ''
             export XDG_DATA_DIRS="${gsettingsDataDirs}:''${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"
@@ -64,7 +65,7 @@
         };
       });
 
-      packages = forAllSystems ({ pkgs, runtimeLibs, gsettingsDataDirs }:
+      packages = forAllSystems ({ pkgs, runtimePath, gsettingsDataDirs }:
         let
           version = "0.1.0";
           desktopItem = pkgs.makeDesktopItem {
@@ -83,7 +84,8 @@
             inherit version;
             src = ./.;
             subPackages = [ "cmd/coco-launcher" ];
-            ldflags = [ "-s" "-w" "-X coco-launcher/internal/app.Version=${version}" ];
+            ldflags = [ "-s" "-w" "-r=${runtimePath}" "-X coco-launcher/internal/app.Version=${version}" ];
+            dontPatchELF = true;
             env.CGO_ENABLED = "0";
             vendorHash = "sha256-97uPfYFn23ckG/IjqqdV5K2jcV4I6Zl01hgsYOxM9r8=";
 
@@ -94,7 +96,6 @@
               mv $out/bin/coco-launcher $out/libexec/coco-launcher
               makeWrapper $out/libexec/coco-launcher $out/bin/coco-launcher \
                 --prefix PATH : ${pkgs.lib.makeBinPath [ pkgs.umu-launcher pkgs.bubblewrap pkgs.mangohud pkgs.xz ]} \
-                --prefix LD_LIBRARY_PATH : ${pkgs.lib.makeLibraryPath runtimeLibs} \
                 --prefix XDG_DATA_DIRS : ${pkgs.lib.escapeShellArg gsettingsDataDirs}
 
               install -Dm644 ${./assets/coco-launcher.png} \

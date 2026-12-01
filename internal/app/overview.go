@@ -208,6 +208,17 @@ func (s *State) buildGameActionMenu(c *ui.Context, m *ui.Menu, g *config.Game, b
 		}
 	}).Icon(s.icons.mWrench)
 
+	m.Submenu("打开目录", func(sub *ui.Menu) {
+		exe := strings.TrimSpace(g.ExePath)
+		prefix := strings.TrimSpace(g.PrefixPath)
+		if sub.Item("打开可执行文件目录").Icon(s.icons.mFolder).Disabled(exe == "").Chosen() {
+			s.openDirectory("可执行文件目录", filepath.Dir(exe))
+		}
+		if sub.Item("打开 Wine 前缀目录").Icon(s.icons.mFolder).Disabled(prefix == "").Chosen() {
+			s.openDirectory("Wine 前缀目录", prefix)
+		}
+	}).Icon(s.icons.mFolder)
+
 	m.Submenu("复制路径", func(sub *ui.Menu) {
 		if sub.Item("复制可执行文件路径").Icon(s.icons.mCopy).Disabled(strings.TrimSpace(g.ExePath) == "").Chosen() {
 			s.copyToClipboard(g.ExePath, "已复制可执行文件路径")

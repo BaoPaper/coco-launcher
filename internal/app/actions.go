@@ -262,6 +262,35 @@ func (s *State) exportDesktop(gameID string) {
 	s.notify(fmt.Sprintf("已导出到 %s", outPath))
 }
 
+func (s *State) openDirectory(label, dirPath string) {
+	dir := strings.TrimSpace(dirPath)
+	if dir == "" {
+		return
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		dir = abs
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		applog.Errorf("app", "open %s %s failed: %v", label, dir, err)
+		if os.IsNotExist(err) {
+			s.notifyErr(fmt.Sprintf("%s不存在: %s", label, dir))
+		} else {
+			s.notifyErr(fmt.Sprintf("打开%s失败: %v", label, err))
+		}
+		return
+	}
+	if !info.IsDir() {
+		applog.Errorf("app", "open %s %s failed: not a directory", label, dir)
+		s.notifyErr(fmt.Sprintf("%s不是有效目录: %s", label, dir))
+		return
+	}
+	if err := mygo.Shell.OpenPath(dir); err != nil {
+		applog.Errorf("app", "open %s %s failed: %v", label, dir, err)
+		s.notifyErr(fmt.Sprintf("打开%s失败: %v", label, err))
+	}
+}
+
 func (s *State) copyToClipboard(text, successMsg string) {
 	go func() {
 		err := mygo.Clipboard.Write(transfer.TextData(text))
