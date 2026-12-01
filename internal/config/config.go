@@ -114,7 +114,7 @@ func DefaultAppConfig() AppConfig {
 func NewDefaultGame(cfg AppConfig, id, name string) Game {
 	prefixKey := id
 	if strings.TrimSpace(name) == "" {
-		prefixKey = "未命名游戏"
+		prefixKey = ""
 	}
 	return Game{
 		ID:         id,

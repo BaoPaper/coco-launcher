@@ -108,10 +108,15 @@ func (s *State) loadBitmap(path string) *ui.Bitmap {
 	}
 	data, err := os.ReadFile(p)
 	if err != nil {
+		applog.Errorf("icon", "read %s failed: %v", p, err)
+		// Cache failed lookups as nil to avoid re-reading missing files on every frame.
+		s.iconCache[p] = nil
 		return nil
 	}
 	bmp, err := ui.DecodeBitmap(data)
 	if err != nil {
+		applog.Errorf("icon", "decode %s failed: %v", p, err)
+		s.iconCache[p] = nil
 		return nil
 	}
 	s.iconCache[p] = bmp
@@ -199,19 +204,20 @@ func (s *State) extractIconForDraft(exePath string, silent bool) {
 				}
 				return
 			}
+			saved := true
 			if s.edit.open && strings.TrimSpace(s.edit.draft.ExePath) == exe {
 				s.edit.draft.IconPath = dest
 			} else if !s.edit.open {
 				for i := range s.games {
 					if strings.TrimSpace(s.games[i].ExePath) == exe && strings.TrimSpace(s.games[i].IconPath) == "" {
 						s.games[i].IconPath = dest
-						s.saveGames("保存提取的图标失败")
+						saved = s.saveGames("保存提取的图标失败")
 						break
 					}
 				}
 			}
 			s.refreshIconBitmap(dest)
-			if !silent {
+			if !silent && saved {
 				s.notify("已从可执行文件提取图标")
 			}
 		})

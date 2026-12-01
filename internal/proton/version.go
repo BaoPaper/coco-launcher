@@ -155,6 +155,46 @@ func matchVersionBoundary(haystack, needle string) bool {
 	return true
 }
 
+// VersionMatches reports whether an installed version string matches tagName after normalization.
+func VersionMatches(installedVer, tagName string) bool {
+	installed := NormalizeVersion(installedVer)
+	target := NormalizeVersion(tagName)
+	return installed != "" && target != "" && installed == target
+}
+
+// IsVersionInstalled reports whether protonDir is a valid installation matching tagName.
+func IsVersionInstalled(protonDir, tagName string) bool {
+	if Validate(protonDir) != nil {
+		return false
+	}
+	return VersionMatches(InstalledVersion(protonDir), tagName)
+}
+
+// HasOutdatedVariant reports whether an older build of kind is installed without latest itself present.
+func HasOutdatedVariant(installed []Installation, searchDirs []string, kind VariantKind, latest Release) bool {
+	if latest.TagName == "" {
+		return false
+	}
+	if FindInstalledPath(searchDirs, latest) != "" {
+		return false
+	}
+	spec, ok := SpecForKind(kind)
+	if !ok {
+		return false
+	}
+	targetNorm := NormalizeVersion(latest.TagName)
+	hasVariant := false
+	for _, p := range installed {
+		if targetNorm != "" && NormalizeVersion(InstalledVersion(p.Path)) == targetNorm {
+			return false
+		}
+		if spec.NameToken != "" && strings.Contains(strings.ToLower(p.Name), spec.NameToken) {
+			hasVariant = true
+		}
+	}
+	return hasVariant
+}
+
 // CheckLatestUpdate compares the local rolling Latest directory against upstream.
 func CheckLatestUpdate(ctx context.Context, managedDir string, kind VariantKind) LatestStatus {
 	spec, ok := SpecForKind(kind)
@@ -180,8 +220,7 @@ func CheckLatestUpdate(ctx context.Context, managedDir string, kind VariantKind)
 		}
 	}
 
-	needsUpdate := !installed || NormalizeVersion(installedVer) == "" ||
-		NormalizeVersion(installedVer) != NormalizeVersion(rel.TagName)
+	needsUpdate := !installed || !VersionMatches(installedVer, rel.TagName)
 
 	return LatestStatus{
 		Kind:             kind,

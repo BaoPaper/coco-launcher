@@ -43,6 +43,15 @@ var SortOptions = []SortOption{
 	},
 }
 
+// SortLabels returns display labels for all sort options in SortOptions order.
+func SortLabels() []string {
+	labels := make([]string, len(SortOptions))
+	for i, opt := range SortOptions {
+		labels[i] = opt.Label
+	}
+	return labels
+}
+
 // NormalizeGameSort returns a supported sort mode, defaulting to SortName.
 func NormalizeGameSort(mode string) string {
 	switch strings.TrimSpace(mode) {

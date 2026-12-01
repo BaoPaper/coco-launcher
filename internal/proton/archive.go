@@ -34,11 +34,8 @@ func EnsureLatest(ctx context.Context, managedDir string, kind VariantKind, prog
 		return protonDir, false, Release{}, err
 	}
 
-	if Validate(protonDir) == nil {
-		installed := InstalledVersion(protonDir)
-		if installed != "" && NormalizeVersion(installed) == NormalizeVersion(rel.TagName) {
-			return protonDir, false, rel, nil
-		}
+	if IsVersionInstalled(protonDir, rel.TagName) {
+		return protonDir, false, rel, nil
 	}
 
 	dest, err := InstallRelease(ctx, managedDir, rel, spec.LatestDirName, true, progress)

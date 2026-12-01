@@ -17,7 +17,7 @@ func RenderDesktopEntry(game config.Game) string {
 	execLine := fmt.Sprintf("%s run %s", launcherBinary, quoteExecArg(game.ID))
 	comment := fmt.Sprintf("Launch %s via Coco", game.Name)
 	if game.Sandbox.Enabled {
-		comment += " (bubblewrap sandbox)"
+		comment += " (sandboxed)"
 	}
 
 	iconVal := "applications-games"

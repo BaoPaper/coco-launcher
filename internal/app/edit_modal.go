@@ -23,7 +23,7 @@ func (s *State) editGameModalView(c *ui.Context) {
 		ui.Column(c).Width(580).Gap(14).Children(func() {
 			ui.Text(c, title).FontSize(17).Bold()
 
-			ui.Scroll(c).TrackScroll(&s.editScroll).FillWidth().MaxHeight(450).Padding(0, 4, 0, 0).Gap(12).Children(func() {
+			ui.Scroll(c).TrackScroll(&s.edit.scroll).FillWidth().MaxHeight(450).Padding(0, 4, 0, 0).Gap(12).Children(func() {
 				ui.Form(c, func() {
 					ui.Field(c, "游戏名称", func() {
 						if ui.TextInput(c, &s.edit.draft.Name).Placeholder("输入游戏名称").FillWidth().Changed() {
@@ -66,8 +66,12 @@ func (s *State) editGameModalView(c *ui.Context) {
 								s.pickFile("选择游戏图标", s.edit.draft.IconPath, []mygo.FileFilter{
 									{Name: "图片文件", Extensions: []string{"png", "jpg", "jpeg", "webp", "bmp"}},
 								}, func(path string) {
+									s.refreshIconBitmap(path)
+									if s.loadBitmap(path) == nil {
+										s.notifyErr("无法读取或解码所选图标文件")
+										return
+									}
 									s.edit.draft.IconPath = path
-									s.loadBitmap(path)
 								})
 							}
 							if s.edit.draft.IconPath != "" {
@@ -175,7 +179,7 @@ func (s *State) editGameModalView(c *ui.Context) {
 				if ui.Button(c, "取消").Clicked() {
 					s.edit.open = false
 				}
-				if ui.PrimaryButton(c, "保存").Disabled(strings.TrimSpace(s.edit.draft.ExePath) == "").Clicked() {
+				if ui.PrimaryButton(c, "保存").Clicked() {
 					s.saveDraftGame()
 				}
 			})

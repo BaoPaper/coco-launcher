@@ -13,14 +13,11 @@ import (
 func (s *State) view(c *ui.Context) {
 	t := c.Theme()
 
-	if s.pendingToast != "" {
-		if s.pendingToastErr {
-			c.AddToast(ui.Toast{Title: s.pendingToast, Type: "error"})
-		} else {
-			c.Toast(s.pendingToast)
+	if len(s.pendingToasts) > 0 {
+		for _, toast := range s.pendingToasts {
+			c.AddToast(toast)
 		}
-		s.pendingToast = ""
-		s.pendingToastErr = false
+		s.pendingToasts = nil
 	}
 
 	ui.Column(c).Fill().Background(t.Background).Children(func() {

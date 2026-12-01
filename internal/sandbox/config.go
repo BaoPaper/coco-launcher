@@ -18,10 +18,11 @@ type Config struct {
 
 // LevelOption describes one selectable isolation preset for the UI.
 type LevelOption struct {
-	Value       string
-	Label       string
-	Description string
-	Details     []string
+	Value         string
+	Label         string
+	SelectorLabel string
+	Description   string
+	Details       []string
 }
 
 // LevelOptions lists all supported isolation presets ordered from strictest to most permissive.
@@ -33,10 +34,11 @@ var LevelOptions = []LevelOption{
 		Details:     []string{"隔离 $HOME", "最小化 /dev 设备", "最小化系统路径", "屏蔽 D-Bus 与敏感套接字"},
 	},
 	{
-		Value:       LevelBalanced,
-		Label:       "适中",
-		Description: "默认推荐：完整 /dev 设备与系统只读，屏蔽 D-Bus 等宿主敏感运行时套接字。",
-		Details:     []string{"隔离 $HOME", "完整 /dev 设备", "系统目录只读", "屏蔽 D-Bus 与敏感套接字"},
+		Value:         LevelBalanced,
+		Label:         "适中",
+		SelectorLabel: "适中 (推荐)",
+		Description:   "默认推荐：完整 /dev 设备与系统只读，屏蔽 D-Bus 等宿主敏感运行时套接字。",
+		Details:       []string{"隔离 $HOME", "完整 /dev 设备", "系统目录只读", "屏蔽 D-Bus 与敏感套接字"},
 	},
 	{
 		Value:       LevelRelaxed,
@@ -44,6 +46,19 @@ var LevelOptions = []LevelOption{
 		Description: "最高兼容：完整 /dev 设备与系统只读，并保留完整运行时目录（含 D-Bus）。",
 		Details:     []string{"隔离 $HOME", "完整 /dev 设备", "系统目录只读", "保留运行时 D-Bus"},
 	},
+}
+
+// LevelSelectorLabels returns UI selector labels for all isolation presets.
+func LevelSelectorLabels() []string {
+	labels := make([]string, len(LevelOptions))
+	for i, opt := range LevelOptions {
+		if opt.SelectorLabel != "" {
+			labels[i] = opt.SelectorLabel
+		} else {
+			labels[i] = opt.Label
+		}
+	}
+	return labels
 }
 
 // EffectiveLevel returns the normalized isolation level ("strict", "balanced", or "relaxed").

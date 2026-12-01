@@ -39,12 +39,8 @@ func (s *State) settingsModalView(c *ui.Context) {
 					ui.Form(c, func() {
 						ui.Field(c, "排序方式", func() {
 							sortIdx := s.settings.draft.GameSortIndex()
-							sortLabels := make([]string, len(config.SortOptions))
-							for i, opt := range config.SortOptions {
-								sortLabels[i] = opt.Label
-							}
 							ui.Column(c).FillWidth().Gap(6).Children(func() {
-								if ui.Segmented(c, &sortIdx, sortLabels...).FillEqually().Changed() {
+								if ui.Segmented(c, &sortIdx, config.SortLabels()...).FillEqually().Changed() {
 									s.settings.draft.SetGameSortByIndex(sortIdx)
 								}
 								ui.Text(c, s.settings.draft.GameSortMeta().Description).FontSize(12).TextColor(t.TextMuted)

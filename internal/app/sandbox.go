@@ -12,10 +12,13 @@ func (s *State) sandboxFieldView(c *ui.Context, fieldLabel, switchLabel string, 
 	t := c.Theme()
 	ui.Field(c, fieldLabel, func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Switch(c, &cfg.Enabled).Label(switchLabel)
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Switch(c, &cfg.Enabled).Label(switchLabel)
+				ui.Text(c, switchLabel).FontSize(13).TextColor(t.TextMuted)
+			})
 			if cfg.Enabled {
 				idx := cfg.LevelIndex()
-				if ui.Segmented(c, &idx, "严格", "适中 (推荐)", "宽松").FillEqually().Changed() {
+				if ui.Segmented(c, &idx, sandbox.LevelSelectorLabels()...).FillEqually().Changed() {
 					cfg.SetLevelByIndex(idx)
 				}
 

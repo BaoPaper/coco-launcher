@@ -31,8 +31,9 @@ var winePrefixTools = []wineToolSpec{
 
 func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 	t := c.Theme()
-	running := s.runner.IsRunning(g.ID)
-	session := s.runner.SessionElapsed(g.ID)
+	gameID := g.ID
+	running := s.runner.IsRunning(gameID)
+	session := s.runner.SessionElapsed(gameID)
 	if running {
 		// Refresh elapsed session timer once per second while running.
 		c.After(time.Second)
@@ -97,9 +98,9 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 						ui.Text(c, "停止游戏").FontSize(14).FontWeight(600).TextColor(t.AccentText)
 					})
 					if stopBtn.Clicked() {
-						s.stopGame(g)
+						s.stopGame(gameID)
 					}
-				} else if launchLabel, preparing := s.launchButtonLabel(g.ID); preparing {
+				} else if launchLabel, preparing := s.launchButtonLabel(gameID); preparing {
 					playBtn := ui.ButtonBase(c).Padding(9, 22).Radius(9).Gap(8).AlignItems(ui.Center).
 						Background(t.Accent.Mix(ui.Color{A: 255}, 0.12)).TextColor(t.AccentText).
 						Disabled(true).DimDisabled(false)
@@ -116,7 +117,7 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 						ui.Text(c, launchLabel).FontSize(14).FontWeight(600)
 					})
 					if playBtn.Clicked() {
-						s.launchGame(g)
+						s.launchGame(gameID)
 					}
 				}
 
@@ -134,10 +135,15 @@ func (s *State) gameOverviewView(c *ui.Context, g *config.Game) {
 				}
 
 				ui.PopoverMenuButton(c, "更多操作", func(m *ui.Menu) {
-					s.buildGameActionMenu(c, m, g, running || s.isPreparingLaunch(g.ID))
+					s.buildGameActionMenu(c, m, g, running || s.isPreparingLaunch(gameID))
 				}).Padding(9, 14).Radius(9).FontSize(13)
 			})
 		})
+
+		// Re-resolve after actions that may reorder s.games (e.g. launching under SortLastPlayed).
+		if g = s.gameByID(gameID); g == nil {
+			return
+		}
 
 		ui.Column(c).FillWidth().Padding(18, 22).Gap(12).Radius(12).
 			Background(t.Surface).Border(1, t.Border).Children(func() {
@@ -181,10 +187,10 @@ func (s *State) buildGameActionMenu(c *ui.Context, m *ui.Menu, g *config.Game, b
 		s.aux.logsOpen = true
 	}
 	if m.Item("预览启动命令").Icon(s.icons.mCode).Chosen() {
-		s.openPreview(g)
+		s.openPreview(g.ID)
 	}
 	if m.Item("导出桌面快捷方式 (.desktop)").Icon(s.icons.mExport).Chosen() {
-		s.exportDesktop(g)
+		s.exportDesktop(g.ID)
 	}
 
 	m.Separator()
@@ -197,7 +203,7 @@ func (s *State) buildGameActionMenu(c *ui.Context, m *ui.Menu, g *config.Game, b
 				it.Tooltip("游戏运行中，暂无法启动前缀工具")
 			}
 			if it.Chosen() {
-				s.launchGame(g, tool.Args...)
+				s.launchGame(g.ID, tool.Args...)
 			}
 		}
 	}).Icon(s.icons.mWrench)

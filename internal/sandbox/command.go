@@ -157,12 +157,8 @@ func BuildCommand(game Target, ctx HostContext, targetArgs ...string) (CommandSp
 		wrappedArgs = append(wrappedArgs, launchOpts.WrapperCmd[1:]...)
 		wrappedArgs = append(wrappedArgs, innerBin)
 		wrappedArgs = append(wrappedArgs, innerArgs...)
-		return CommandSpec{
-			Binary:  launchOpts.WrapperCmd[0],
-			Args:    wrappedArgs,
-			Env:     hostEnv,
-			WorkDir: workDir,
-		}, nil
+		innerBin = launchOpts.WrapperCmd[0]
+		innerArgs = wrappedArgs
 	}
 
 	return CommandSpec{

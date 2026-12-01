@@ -130,12 +130,10 @@ func selectAsset(assets []apiAsset, archiveExts []string) (apiAsset, bool) {
 }
 
 func displayNameForTag(spec VariantSpec, tag string) string {
-	switch spec.Kind {
-	case VariantDW:
-		return "DW-Proton-" + strings.TrimPrefix(tag, spec.TagPrefix)
-	default:
-		return tag
+	if spec.DisplayPrefix != "" {
+		return spec.DisplayPrefix + strings.TrimPrefix(tag, spec.TagPrefix)
 	}
+	return tag
 }
 
 func mapAPIAssetToRelease(spec VariantSpec, raw apiRelease, asset apiAsset) Release {
@@ -154,6 +152,17 @@ func mapAPIAssetToRelease(spec VariantSpec, raw apiRelease, asset apiAsset) Rele
 	}
 }
 
+func meetsMinVersion(spec VariantSpec, tag string) (meets, parsed bool) {
+	if spec.MinMajor <= 0 {
+		return true, true
+	}
+	major, minor, ok := parseMajorMinor(strings.TrimPrefix(tag, spec.TagPrefix))
+	if !ok {
+		return false, false
+	}
+	return major > spec.MinMajor || (major == spec.MinMajor && minor >= spec.MinMinor), true
+}
+
 func releaseFromAPI(spec VariantSpec, raw apiRelease) (Release, bool) {
 	if raw.Draft {
 		return Release{}, false
@@ -162,11 +171,8 @@ func releaseFromAPI(spec VariantSpec, raw apiRelease) (Release, bool) {
 	if tag == "" || (spec.TagPrefix != "" && !strings.HasPrefix(tag, spec.TagPrefix)) {
 		return Release{}, false
 	}
-	if spec.MinMajor > 0 {
-		major, minor, ok := parseMajorMinor(strings.TrimPrefix(tag, spec.TagPrefix))
-		if !ok || major < spec.MinMajor || (major == spec.MinMajor && minor < spec.MinMinor) {
-			return Release{}, false
-		}
+	if meets, _ := meetsMinVersion(spec, tag); !meets {
+		return Release{}, false
 	}
 	asset, ok := selectAsset(raw.Assets, spec.ArchiveExts)
 	if !ok {
@@ -288,10 +294,8 @@ func FetchReleases(ctx context.Context, kind VariantKind) ([]Release, error) {
 			}
 			seen[raw.TagName] = struct{}{}
 			if spec.MinMajor > 0 && strings.HasPrefix(raw.TagName, spec.TagPrefix) {
-				if major, minor, ok := parseMajorMinor(strings.TrimPrefix(raw.TagName, spec.TagPrefix)); ok {
-					if major < spec.MinMajor || (major == spec.MinMajor && minor < spec.MinMinor) {
-						hitOlderThanMin = true
-					}
+				if meets, parsed := meetsMinVersion(spec, raw.TagName); parsed && !meets {
+					hitOlderThanMin = true
 				}
 			}
 			if rel, ok := releaseFromAPI(spec, raw); ok {

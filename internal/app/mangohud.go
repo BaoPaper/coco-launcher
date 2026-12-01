@@ -10,7 +10,10 @@ func (s *State) mangoHudFieldView(c *ui.Context, cfg *mangohud.Config) {
 	t := c.Theme()
 	ui.Field(c, "MangoHud", func() {
 		ui.Column(c).FillWidth().Gap(8).Children(func() {
-			ui.Switch(c, &cfg.Enabled).Label("启用 MangoHud")
+			ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+				ui.Switch(c, &cfg.Enabled).Label("启用 MangoHud")
+				ui.Text(c, "启用 MangoHud").FontSize(13).TextColor(t.TextMuted)
+			})
 			if cfg.Enabled {
 				presetOpts := mangohud.OptionLabels(mangohud.Presets)
 				presetChoice := mangohud.OptionLabel(mangohud.Presets, cfg.Preset)
@@ -29,22 +32,10 @@ func (s *State) mangoHudFieldView(c *ui.Context, cfg *mangohud.Config) {
 				})
 
 				ui.Row(c).Gap(14).AlignItems(ui.Center).Wrap().Children(func() {
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Switch(c, &cfg.FrameTime).Label("帧时间曲线")
-						ui.Text(c, "帧时间曲线").FontSize(13)
-					})
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Switch(c, &cfg.ShowTemp).Label("温度与功耗")
-						ui.Text(c, "温度/功耗").FontSize(13)
-					})
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Switch(c, &cfg.ShowMem).Label("显存与内存")
-						ui.Text(c, "显存/内存").FontSize(13)
-					})
-					ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
-						ui.Switch(c, &cfg.ShowClock).Label("系统时钟")
-						ui.Text(c, "时钟").FontSize(13)
-					})
+					mangoMetricSwitch(c, &cfg.FrameTime, "帧时间曲线", "帧时间曲线")
+					mangoMetricSwitch(c, &cfg.ShowTemp, "温度与功耗", "温度/功耗")
+					mangoMetricSwitch(c, &cfg.ShowMem, "显存与内存", "显存/内存")
+					mangoMetricSwitch(c, &cfg.ShowClock, "系统时钟", "时钟")
 				})
 
 				ui.TextInput(c, &cfg.ExtraArgs).
@@ -55,5 +46,12 @@ func (s *State) mangoHudFieldView(c *ui.Context, cfg *mangohud.Config) {
 				}
 			}
 		})
+	})
+}
+
+func mangoMetricSwitch(c *ui.Context, on *bool, a11yLabel, text string) {
+	ui.Row(c).Gap(6).AlignItems(ui.Center).Children(func() {
+		ui.Switch(c, on).Label(a11yLabel)
+		ui.Text(c, text).FontSize(13)
 	})
 }

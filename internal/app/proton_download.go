@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"coco-launcher/internal/applog"
-	"coco-launcher/internal/config"
 	"coco-launcher/internal/proton"
 )
 
@@ -236,30 +235,30 @@ func (s *State) launchButtonLabel(gameID string) (string, bool) {
 	return "检查更新中...", true
 }
 
-func (s *State) prepareProtonAndLaunch(g *config.Game, targetArgs ...string) {
-	if g == nil || s.protonMgr.preparing[g.ID] != nil {
+func (s *State) prepareProtonAndLaunch(gameID string, targetArgs ...string) {
+	g := s.gameByID(gameID)
+	if g == nil || s.protonMgr.preparing[gameID] != nil {
 		return
 	}
 	managedDir := s.managedProtonDir()
 	kind, isLatest := proton.LatestKindForPath(managedDir, g.ProtonPath)
 	needsDownload := isLatest && proton.Validate(g.ProtonPath) != nil
 	if !isLatest || (!s.cfg.AutoUpdateProton && !needsDownload) {
-		s.launchGameDirect(g, targetArgs...)
+		s.launchGameDirect(gameID, targetArgs...)
 		return
 	}
 
 	spec, _ := proton.SpecForKind(kind)
 	task := s.startDownloadLatest(kind, true)
 	if task == nil {
-		s.launchGameDirect(g, targetArgs...)
+		s.launchGameDirect(gameID, targetArgs...)
 		return
 	}
-	s.protonMgr.preparing[g.ID] = task
+	s.protonMgr.preparing[gameID] = task
 	if s.win != nil {
 		s.win.Invalidate()
 	}
 
-	gameID := g.ID
 	go func() {
 		<-task.doneCh
 		if s.win == nil {
@@ -276,13 +275,13 @@ func (s *State) prepareProtonAndLaunch(g *config.Game, targetArgs ...string) {
 					return
 				}
 				if proton.Validate(current.ProtonPath) == nil {
-					s.launchGameDirect(current, targetArgs...)
+					s.launchGameDirect(gameID, targetArgs...)
 					return
 				}
 				s.notifyErr(fmt.Sprintf("%s 不可用: %v", spec.LatestDirName, task.err))
 				return
 			}
-			s.launchGameDirect(current, targetArgs...)
+			s.launchGameDirect(gameID, targetArgs...)
 		})
 	}()
 }

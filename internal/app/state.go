@@ -22,6 +22,7 @@ type editModalState struct {
 	prefixAuto   bool
 	exeErr       string
 	draft        config.Game
+	scroll       ui.ScrollState
 }
 
 type settingsModalState struct {
@@ -59,7 +60,6 @@ type State struct {
 	sidebarWidth float32
 	listState    ui.ListState
 	detailScroll ui.ScrollState
-	editScroll   ui.ScrollState
 
 	edit      editModalState
 	settings  settingsModalState
@@ -67,8 +67,7 @@ type State struct {
 	protonMgr protonManagerState
 
 	pendingLaunchID string
-	pendingToast    string
-	pendingToastErr bool
+	pendingToasts   []ui.Toast
 }
 
 // New initializes application state from persisted store and discovered Protons.
@@ -214,16 +213,24 @@ func (s *State) saveConfig(errPrefix string) bool {
 }
 
 func (s *State) notify(msg string) {
-	s.pendingToast = msg
-	s.pendingToastErr = false
-	if s.win != nil {
-		s.win.Invalidate()
-	}
+	s.enqueueToast(ui.Toast{ID: "info:" + msg, Title: msg})
 }
 
 func (s *State) notifyErr(msg string) {
-	s.pendingToast = msg
-	s.pendingToastErr = true
+	s.enqueueToast(ui.Toast{ID: "error:" + msg, Title: msg, Type: "error"})
+}
+
+func (s *State) enqueueToast(toast ui.Toast) {
+	for i := range s.pendingToasts {
+		if s.pendingToasts[i].ID == toast.ID {
+			s.pendingToasts[i] = toast
+			if s.win != nil {
+				s.win.Invalidate()
+			}
+			return
+		}
+	}
+	s.pendingToasts = append(s.pendingToasts, toast)
 	if s.win != nil {
 		s.win.Invalidate()
 	}

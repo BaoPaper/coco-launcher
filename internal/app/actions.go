@@ -10,7 +10,6 @@ import (
 
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/transfer"
-	"github.com/egoist/mygo/ui"
 
 	"coco-launcher/internal/applog"
 	"coco-launcher/internal/config"
@@ -30,7 +29,7 @@ func (s *State) launchGameByQuery(query string) {
 		s.notify(fmt.Sprintf("%s 正在运行中", g.Name))
 		return
 	}
-	s.launchGame(g)
+	s.launchGame(g.ID)
 }
 
 func (s *State) addDraftSearchDir(raw string) {
@@ -58,7 +57,6 @@ func (s *State) openAddGame() {
 		prefixAuto: true,
 		draft:      config.NewDefaultGame(s.cfg, id, name),
 	}
-	s.editScroll = ui.ScrollState{}
 }
 
 func (s *State) openEditGame(g *config.Game) {
@@ -69,14 +67,13 @@ func (s *State) openEditGame(g *config.Game) {
 		open:  true,
 		draft: *g,
 	}
-	s.editScroll = ui.ScrollState{}
 }
 
 func (s *State) syncDraftPrefixFromName() {
 	if !s.edit.isNew || !s.edit.prefixAuto {
 		return
 	}
-	key := "未命名游戏"
+	key := ""
 	if strings.TrimSpace(s.edit.draft.Name) != "" {
 		key = config.NextID(s.games, s.edit.draft.Name)
 	}
@@ -177,22 +174,24 @@ func (s *State) deleteSelectedGame() {
 	} else {
 		s.selectedID = ""
 	}
-	s.saveGames("移除游戏后保存失败")
+	saved := s.saveGames("移除游戏后保存失败")
 	s.edit.open = false
-	applog.Infof("app", "removed game %q (%s)", name, deletedID)
-	s.notify(fmt.Sprintf("已移除 %s", name))
+	if saved {
+		applog.Infof("app", "removed game %q (%s)", name, deletedID)
+		s.notify(fmt.Sprintf("已移除 %s", name))
+	}
 }
 
-func (s *State) launchGame(g *config.Game, targetArgs ...string) {
-	s.prepareProtonAndLaunch(g, targetArgs...)
+func (s *State) launchGame(gameID string, targetArgs ...string) {
+	s.prepareProtonAndLaunch(gameID, targetArgs...)
 }
 
-func (s *State) launchGameDirect(g *config.Game, targetArgs ...string) {
+func (s *State) launchGameDirect(gameID string, targetArgs ...string) {
+	g := s.gameByID(gameID)
 	if g == nil {
 		return
 	}
 	if len(targetArgs) == 0 {
-		gameID := g.ID
 		g.LastPlayedAt = time.Now()
 		if s.cfg.EffectiveGameSort() == config.SortLastPlayed {
 			config.SortGames(s.games, s.cfg.GameSort)
@@ -210,7 +209,8 @@ func (s *State) launchGameDirect(g *config.Game, targetArgs ...string) {
 	}
 }
 
-func (s *State) stopGame(g *config.Game) {
+func (s *State) stopGame(gameID string) {
+	g := s.gameByID(gameID)
 	if g == nil {
 		return
 	}
@@ -220,7 +220,8 @@ func (s *State) stopGame(g *config.Game) {
 	}
 }
 
-func (s *State) openPreview(g *config.Game) {
+func (s *State) openPreview(gameID string) {
+	g := s.gameByID(gameID)
 	if g == nil {
 		return
 	}
@@ -242,7 +243,8 @@ func (s *State) openPreview(g *config.Game) {
 	s.aux.previewOpen = true
 }
 
-func (s *State) exportDesktop(g *config.Game) {
+func (s *State) exportDesktop(gameID string) {
+	g := s.gameByID(gameID)
 	if g == nil {
 		return
 	}

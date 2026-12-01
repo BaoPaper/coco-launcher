@@ -22,6 +22,8 @@ type VariantSpec struct {
 	LatestAPI     string
 	ReleasesAPI   string
 	TagPrefix     string
+	DisplayPrefix string
+	NameToken     string
 	ArchiveExts   []string
 	MinMajor      int
 	MinMinor      int
@@ -36,6 +38,8 @@ var Variants = []VariantSpec{
 		LatestAPI:     "https://dawn.wine/api/v1/repos/dawn-winery/dwproton/releases/latest",
 		ReleasesAPI:   "https://dawn.wine/api/v1/repos/dawn-winery/dwproton/releases",
 		TagPrefix:     "dwproton-",
+		DisplayPrefix: "DW-Proton-",
+		NameToken:     "dw",
 		ArchiveExts:   dwArchiveExts(),
 	},
 	{
@@ -45,6 +49,7 @@ var Variants = []VariantSpec{
 		LatestAPI:     "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases/latest",
 		ReleasesAPI:   "https://api.github.com/repos/GloriousEggroll/proton-ge-custom/releases",
 		TagPrefix:     "GE-Proton",
+		NameToken:     "ge-proton",
 		ArchiveExts:   []string{".tar.gz", ".tar.xz"},
 		MinMajor:      9,
 		MinMinor:      1,

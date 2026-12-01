@@ -106,9 +106,8 @@ func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
 					continue
 				}
 				if st.Installed && st.NeedsUpdate && st.Latest != nil {
-					if curVer := proton.InstalledVersion(st.LatestDir); curVer != "" &&
-						proton.NormalizeVersion(curVer) == proton.NormalizeVersion(st.Latest.TagName) {
-						st.InstalledVersion = curVer
+					if proton.IsVersionInstalled(st.LatestDir, st.Latest.TagName) {
+						st.InstalledVersion = proton.InstalledVersion(st.LatestDir)
 						st.NeedsUpdate = false
 					}
 				}
@@ -136,28 +135,8 @@ func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
 }
 
 func (s *State) hasOutdatedVariantInstalled(kind proton.VariantKind, latest proton.Release) bool {
-	if latest.TagName == "" {
-		return false
-	}
 	searchDirs := proton.AllSearchDirs(s.cfg.ProtonSearchDirs...)
-	if proton.FindInstalledPath(searchDirs, latest) != "" {
-		return false
-	}
-	targetNorm := proton.NormalizeVersion(latest.TagName)
-	prefix := "dw"
-	if kind == proton.VariantGE {
-		prefix = "ge-proton"
-	}
-	hasVariant := false
-	for _, p := range s.protons {
-		if targetNorm != "" && proton.NormalizeVersion(proton.InstalledVersion(p.Path)) == targetNorm {
-			return false
-		}
-		if strings.Contains(strings.ToLower(p.Name), prefix) {
-			hasVariant = true
-		}
-	}
-	return hasVariant
+	return proton.HasOutdatedVariant(s.protons, searchDirs, kind, latest)
 }
 
 func (s *State) refreshLatestStatus(kind proton.VariantKind, autoUpdate bool) {
