@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -110,7 +111,10 @@ func BuildCommand(game Target, ctx HostContext, targetArgs ...string) (CommandSp
 		return CommandSpec{}, fmt.Errorf("prefix path is required")
 	}
 
-	launchOpts := parseLaunchOptions(game.LaunchOptions)
+	launchOpts, err := parseLaunchOptions(game.LaunchOptions)
+	if err != nil {
+		return CommandSpec{}, fmt.Errorf("启动选项格式错误: %w", err)
+	}
 	isAux := len(targetArgs) > 0
 
 	var runArgs []string
@@ -121,7 +125,11 @@ func BuildCommand(game Target, ctx HostContext, targetArgs ...string) (CommandSp
 			return CommandSpec{}, fmt.Errorf("executable path is required")
 		}
 		runArgs = append(runArgs, game.ExePath)
-		if extra := SplitArgs(game.Args); len(extra) > 0 {
+		extra, err := SplitArgs(game.Args)
+		if err != nil {
+			return CommandSpec{}, fmt.Errorf("游戏参数格式错误: %w", err)
+		}
+		if len(extra) > 0 {
 			runArgs = append(runArgs, extra...)
 		}
 		if len(launchOpts.TrailingArg) > 0 {
@@ -148,8 +156,15 @@ func BuildCommand(game Target, ctx HostContext, targetArgs ...string) (CommandSp
 			innerArgs = runArgs
 		}
 	} else {
+		if err := validateSandboxGameMount(EffectiveGameMountDir(game), ctx.Home); err != nil {
+			return CommandSpec{}, err
+		}
+		extraBwrap, err := SplitArgs(game.Sandbox.ExtraArgs)
+		if err != nil {
+			return CommandSpec{}, fmt.Errorf("额外沙盒参数格式错误: %w", err)
+		}
 		innerBin = ctx.BwrapBin
-		innerArgs = buildSandboxBwrapArgs(game, ctx, isAux, workDir, envPairs, runArgs)
+		innerArgs = buildSandboxBwrapArgs(game, ctx, isAux, workDir, envPairs, extraBwrap, runArgs)
 	}
 
 	if !isAux && len(launchOpts.WrapperCmd) > 0 {
@@ -178,6 +193,69 @@ func EffectiveGameMountDir(game Target) string {
 		return filepath.Dir(exe)
 	}
 	return ""
+}
+
+func validateSandboxGameMount(mountDir, home string) error {
+	if mountDir == "" {
+		return nil
+	}
+	resolvedMount, err := resolveMountCheckPath(mountDir)
+	if err != nil {
+		return fmt.Errorf("无法校验沙盒游戏挂载目录 %q: %w", mountDir, err)
+	}
+	if resolvedMount == string(filepath.Separator) {
+		return fmt.Errorf("沙盒游戏挂载目录不能为根目录 %q，请选择专用游戏子目录", mountDir)
+	}
+	if strings.TrimSpace(home) != "" {
+		resolvedHome, err := resolveMountCheckPath(home)
+		if err != nil {
+			return fmt.Errorf("无法解析用户主目录 %q 以校验沙盒挂载: %w", home, err)
+		}
+		rel, err := filepath.Rel(resolvedMount, resolvedHome)
+		if err != nil {
+			return fmt.Errorf("无法校验沙盒游戏挂载目录 %q 与主目录的关系: %w", mountDir, err)
+		}
+		if rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("沙盒游戏挂载目录 %q 会读写暴露整个主目录，请选择专用游戏子目录", mountDir)
+		}
+	}
+	return nil
+}
+
+func resolveMountCheckPath(p string) (string, error) {
+	clean := filepath.Clean(p)
+	if !filepath.IsAbs(clean) {
+		return "", fmt.Errorf("必须为绝对路径")
+	}
+	real, err := filepath.EvalSymlinks(clean)
+	if err == nil {
+		return real, nil
+	}
+	if !errors.Is(err, os.ErrNotExist) {
+		return "", err
+	}
+	cur := clean
+	var tail []string
+	for {
+		parent := filepath.Dir(cur)
+		tail = append(tail, filepath.Base(cur))
+		if parent == cur {
+			return clean, nil
+		}
+		real, err := filepath.EvalSymlinks(parent)
+		if err == nil {
+			parts := make([]string, 0, len(tail)+1)
+			parts = append(parts, real)
+			for i := len(tail) - 1; i >= 0; i-- {
+				parts = append(parts, tail[i])
+			}
+			return filepath.Join(parts...), nil
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		cur = parent
+	}
 }
 
 // EffectiveWorkDir returns the working directory for launching the game.

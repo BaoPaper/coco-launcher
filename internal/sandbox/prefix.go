@@ -1,6 +1,7 @@
 package sandbox
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -41,7 +42,12 @@ func PrepareHostDirs(game Target, ctx HostContext) error {
 func EnsurePrefixUserDirs(prefixPath string) error {
 	usersDir := filepath.Join(prefixPath, "drive_c", "users")
 	var profileDirs []string
-	if entries, err := os.ReadDir(usersDir); err == nil {
+	entries, err := os.ReadDir(usersDir)
+	if err != nil {
+		if !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("read prefix users dir %s: %w", usersDir, err)
+		}
+	} else {
 		for _, e := range entries {
 			if !e.IsDir() || strings.EqualFold(e.Name(), "Public") {
 				continue

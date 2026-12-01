@@ -15,8 +15,9 @@ import (
 )
 
 const (
-	rtIcon      = 3
-	rtGroupIcon = 14
+	rtIcon           = 3
+	rtGroupIcon      = 14
+	maxIconDimension = 2048
 )
 
 var pngHeader = []byte{0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'}
@@ -35,7 +36,14 @@ func ExtractToPNG(exePath, destPNG string) error {
 
 	var pngBytes []byte
 	if bytes.HasPrefix(raw, pngHeader) {
-		// Validate PNG decodability before saving.
+		cfg, err := png.DecodeConfig(bytes.NewReader(raw))
+		if err != nil {
+			return fmt.Errorf("invalid embedded png icon: %w", err)
+		}
+		if cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > maxIconDimension || cfg.Height > maxIconDimension {
+			return fmt.Errorf("embedded png icon dimensions %dx%d exceed limit", cfg.Width, cfg.Height)
+		}
+		// Validate full PNG decodability before saving.
 		if _, err := png.Decode(bytes.NewReader(raw)); err != nil {
 			return fmt.Errorf("invalid embedded png icon: %w", err)
 		}
@@ -269,10 +277,18 @@ func decodeDIBIcon(dib []byte) (image.Image, error) {
 	if width <= 0 || totalHeight <= 0 {
 		return nil, fmt.Errorf("invalid icon dimensions %dx%d", width, totalHeight)
 	}
+	switch bitCount {
+	case 1, 4, 8, 24, 32:
+	default:
+		return nil, fmt.Errorf("unsupported DIB bitCount %d", bitCount)
+	}
 	// Icon DIBs store XOR mask + 1-bpp AND mask stacked, so biHeight is 2x actual height.
 	height := totalHeight / 2
 	if height <= 0 {
 		height = totalHeight
+	}
+	if width > maxIconDimension || height > maxIconDimension {
+		return nil, fmt.Errorf("DIB icon dimensions %dx%d exceed limit", width, height)
 	}
 	if compression != 0 && compression != 3 {
 		return nil, fmt.Errorf("unsupported DIB compression %d", compression)
@@ -284,6 +300,9 @@ func decodeDIBIcon(dib []byte) (image.Image, error) {
 		numColors := clrUsed
 		if numColors == 0 {
 			numColors = 1 << bitCount
+		}
+		if numColors < 0 || numColors > 256 {
+			return nil, fmt.Errorf("invalid DIB palette size %d", numColors)
 		}
 		if pos+numColors*4 > len(dib) {
 			return nil, errors.New("DIB palette out of bounds")

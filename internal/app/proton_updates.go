@@ -135,8 +135,7 @@ func (s *State) checkAllProtonUpdates(autoInstallLatest bool) {
 }
 
 func (s *State) hasOutdatedVariantInstalled(kind proton.VariantKind, latest proton.Release) bool {
-	searchDirs := proton.AllSearchDirs(s.cfg.ProtonSearchDirs...)
-	return proton.HasOutdatedVariant(s.protons, searchDirs, kind, latest)
+	return s.protonIndex.HasOutdatedVariant(kind, latest)
 }
 
 func (s *State) refreshLatestStatus(kind proton.VariantKind, autoUpdate bool) {

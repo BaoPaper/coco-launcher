@@ -2,7 +2,7 @@ package sandbox
 
 import "path/filepath"
 
-func buildSandboxBwrapArgs(game Target, ctx HostContext, isAux bool, workDir string, envPairs []envPair, runArgs []string) []string {
+func buildSandboxBwrapArgs(game Target, ctx HostContext, isAux bool, workDir string, envPairs []envPair, extraBwrap, runArgs []string) []string {
 	level := game.Sandbox.EffectiveLevel()
 	var args []string
 	args = append(args, "--proc", "/proc")
@@ -117,7 +117,7 @@ func buildSandboxBwrapArgs(game Target, ctx HostContext, isAux bool, workDir str
 	umuDataDir := filepath.Join(ctx.XDGDataHome, "umu")
 	args = append(args, "--bind-try", umuDataDir, umuDataDir)
 
-	if extraBwrap := SplitArgs(game.Sandbox.ExtraArgs); len(extraBwrap) > 0 {
+	if len(extraBwrap) > 0 {
 		args = append(args, extraBwrap...)
 	}
 
@@ -125,6 +125,11 @@ func buildSandboxBwrapArgs(game Target, ctx HostContext, isAux bool, workDir str
 		args = append(args, "--chdir", workDir)
 	}
 
+	// Strip launcher-level GitHub credentials so isolated games cannot read them.
+	args = append(args,
+		"--unsetenv", "GITHUB_TOKEN",
+		"--unsetenv", "GH_TOKEN",
+	)
 	if level != LevelRelaxed {
 		// Prevent nested sandboxes (e.g. pressure-vessel/steamrt) from trying to bind
 		// masked host session sockets from XDG_RUNTIME_DIR.

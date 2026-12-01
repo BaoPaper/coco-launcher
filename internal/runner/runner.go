@@ -2,12 +2,14 @@ package runner
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -16,7 +18,11 @@ import (
 	"coco-launcher/internal/sandbox"
 )
 
-const maxLogLines = 1500
+const (
+	maxLogLines = 1500
+	maxLogBytes = 1024 * 1024
+	drainGrace  = 300 * time.Millisecond
+)
 
 // Runner manages running game processes, captures live logs, and tracks session duration.
 type Runner struct {
@@ -24,6 +30,7 @@ type Runner struct {
 	running  map[string]*activeProcess
 	starting map[string]bool
 	logs     map[string][]string
+	logBytes map[string]int
 	onChange func()
 	onExit   func(gameID string, elapsedSeconds int64)
 }
@@ -44,6 +51,7 @@ func New(onChange func(), onExit func(gameID string, elapsedSeconds int64)) *Run
 		running:  make(map[string]*activeProcess),
 		starting: make(map[string]bool),
 		logs:     make(map[string][]string),
+		logBytes: make(map[string]int),
 		onChange: onChange,
 		onExit:   onExit,
 	}
@@ -82,6 +90,7 @@ func (r *Runner) Logs(gameID string) []string {
 func (r *Runner) ClearLogs(gameID string) {
 	r.mu.Lock()
 	delete(r.logs, gameID)
+	delete(r.logBytes, gameID)
 	r.mu.Unlock()
 	r.notify()
 }
@@ -127,21 +136,31 @@ func (r *Runner) Launch(game config.Game, targetArgs ...string) error {
 	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 
-	stdout, err := cmd.StdoutPipe()
+	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("create stdout pipe: %w", err)
 	}
-	stderr, err := cmd.StderrPipe()
+	stderrR, stderrW, err := os.Pipe()
 	if err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
 		return fmt.Errorf("create stderr pipe: %w", err)
 	}
+	cmd.Stdout = stdoutW
+	cmd.Stderr = stderrW
 
 	r.appendLog(game.ID, fmt.Sprintf("[%s] $ %s", time.Now().Format("15:04:05"), sandbox.FormatShellCommand(spec)))
 
 	if err := cmd.Start(); err != nil {
+		_ = stdoutR.Close()
+		_ = stdoutW.Close()
+		_ = stderrR.Close()
+		_ = stderrW.Close()
 		r.appendLog(game.ID, fmt.Sprintf("[error] failed to start: %v", err))
 		return fmt.Errorf("start %s: %w", spec.Binary, err)
 	}
+	_ = stdoutW.Close()
+	_ = stderrW.Close()
 
 	startedAt := time.Now()
 	isGame := len(targetArgs) == 0
@@ -159,18 +178,50 @@ func (r *Runner) Launch(game config.Game, targetArgs ...string) error {
 	r.notify()
 
 	var wg sync.WaitGroup
+	var pipesClosing atomic.Bool
 	wg.Add(2)
-	go r.streamPipe(game.ID, stdout, &wg)
-	go r.streamPipe(game.ID, stderr, &wg)
+	go r.streamPipe(game.ID, stdoutR, &pipesClosing, &wg)
+	go r.streamPipe(game.ID, stderrR, &pipesClosing, &wg)
 
 	go func() {
-		wg.Wait()
 		waitErr := cmd.Wait()
 		elapsed := int64(time.Since(startedAt).Seconds())
 
 		r.mu.Lock()
-		delete(r.running, game.ID)
+		stopping := proc.stopping
+		if !stopping && r.running[game.ID] == proc {
+			delete(r.running, game.ID)
+		}
 		r.mu.Unlock()
+		if !stopping {
+			r.notify()
+		} else {
+			// Wait for the whole process group to exit (allowing Stop's 3s SIGKILL escalation
+			// to fire if a child ignored SIGTERM) before clearing the running state.
+			waitForProcessGroupExit(proc.pgid, 5*time.Second)
+			r.mu.Lock()
+			if r.running[game.ID] == proc {
+				delete(r.running, game.ID)
+			}
+			r.mu.Unlock()
+			r.notify()
+		}
+
+		drainDone := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(drainDone)
+		}()
+		select {
+		case <-drainDone:
+		case <-time.After(drainGrace):
+			pipesClosing.Store(true)
+			_ = stdoutR.Close()
+			_ = stderrR.Close()
+			<-drainDone
+		}
+		_ = stdoutR.Close()
+		_ = stderrR.Close()
 
 		if waitErr != nil {
 			r.appendLog(game.ID, fmt.Sprintf("[%s] exited with error: %v", time.Now().Format("15:04:05"), waitErr))
@@ -219,7 +270,7 @@ func (r *Runner) Stop(gameID string) error {
 	return nil
 }
 
-func (r *Runner) streamPipe(gameID string, pipe io.Reader, wg *sync.WaitGroup) {
+func (r *Runner) streamPipe(gameID string, pipe io.Reader, closing *atomic.Bool, wg *sync.WaitGroup) {
 	defer wg.Done()
 	scanner := bufio.NewScanner(pipe)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
@@ -229,7 +280,7 @@ func (r *Runner) streamPipe(gameID string, pipe io.Reader, wg *sync.WaitGroup) {
 			r.appendLog(gameID, line)
 		}
 	}
-	if err := scanner.Err(); err != nil {
+	if err := scanner.Err(); err != nil && !closing.Load() {
 		r.appendLog(gameID, fmt.Sprintf("[warn] log stream interrupted: %v", err))
 		_, _ = io.Copy(io.Discard, pipe)
 	}
@@ -238,10 +289,17 @@ func (r *Runner) streamPipe(gameID string, pipe io.Reader, wg *sync.WaitGroup) {
 func (r *Runner) appendLog(gameID, line string) {
 	r.mu.Lock()
 	lines := append(r.logs[gameID], line)
-	if len(lines) > maxLogLines {
-		lines = append([]string(nil), lines[len(lines)-maxLogLines:]...)
+	totalBytes := r.logBytes[gameID] + len(line)
+	drop := 0
+	for len(lines)-drop > maxLogLines || (len(lines)-drop > 1 && totalBytes > maxLogBytes) {
+		totalBytes -= len(lines[drop])
+		drop++
+	}
+	if drop > 0 {
+		lines = append([]string(nil), lines[drop:]...)
 	}
 	r.logs[gameID] = lines
+	r.logBytes[gameID] = totalBytes
 	r.mu.Unlock()
 	applog.Line("runner:"+gameID, line)
 	r.notify()
@@ -250,5 +308,22 @@ func (r *Runner) appendLog(gameID, line string) {
 func (r *Runner) notify() {
 	if r.onChange != nil {
 		r.onChange()
+	}
+}
+
+func waitForProcessGroupExit(pgid int, maxWait time.Duration) {
+	deadline := time.Now().Add(maxWait)
+	for {
+		err := syscall.Kill(-pgid, 0)
+		if errors.Is(err, syscall.ESRCH) {
+			return
+		}
+		if err != nil && !errors.Is(err, syscall.EPERM) {
+			return
+		}
+		if time.Now().After(deadline) {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
 	}
 }

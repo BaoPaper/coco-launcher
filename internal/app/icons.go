@@ -169,9 +169,17 @@ func (s *State) backfillMissingIcons() {
 				continue
 			}
 			if s.win != nil {
-				destCopy, idCopy := dest, j.id
+				destCopy, idCopy, exeCopy := dest, j.id, strings.TrimSpace(j.exePath)
 				s.win.Update(func() {
-					if g := s.gameByID(idCopy); g != nil {
+					g := s.gameByID(idCopy)
+					if g == nil || strings.TrimSpace(g.ExePath) != exeCopy {
+						return
+					}
+					if strings.TrimSpace(g.IconPath) != "" && filepath.Clean(g.IconPath) == filepath.Clean(destCopy) {
+						s.refreshIconBitmap(destCopy)
+						return
+					}
+					if !icon.IsValidImageFile(g.IconPath) {
 						g.IconPath = destCopy
 						s.refreshIconBitmap(destCopy)
 						s.saveGames("保存自动提取的图标失败")

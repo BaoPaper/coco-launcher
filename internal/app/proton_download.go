@@ -235,7 +235,7 @@ func (s *State) launchButtonLabel(gameID string) (string, bool) {
 	return "检查更新中...", true
 }
 
-func (s *State) prepareProtonAndLaunch(gameID string, targetArgs ...string) {
+func (s *State) launchGame(gameID string, targetArgs ...string) {
 	g := s.gameByID(gameID)
 	if g == nil || s.protonMgr.preparing[gameID] != nil {
 		return
@@ -275,6 +275,7 @@ func (s *State) prepareProtonAndLaunch(gameID string, targetArgs ...string) {
 					return
 				}
 				if proton.Validate(current.ProtonPath) == nil {
+					s.notifyErr(fmt.Sprintf("%s 更新失败（%v），将使用当前已安装版本启动", spec.LatestDirName, task.err))
 					s.launchGameDirect(gameID, targetArgs...)
 					return
 				}

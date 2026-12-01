@@ -92,20 +92,25 @@ func (s *State) saveDraftGame() {
 		s.edit.draft.Name = "未命名游戏"
 		s.syncDraftPrefixFromName()
 	}
+	draft := s.edit.draft
+	nextGames := slices.Clone(s.games)
+	nextSelected := s.selectedID
 	if s.edit.isNew {
-		s.edit.draft.ID = config.NextID(s.games, s.edit.draft.Name)
-		s.games = append(s.games, s.edit.draft)
-		s.selectedID = s.edit.draft.ID
-	} else if idx := s.gameIndexByID(s.edit.draft.ID); idx >= 0 {
+		draft.ID = config.NextID(nextGames, draft.Name)
+		nextGames = append(nextGames, draft)
+		nextSelected = draft.ID
+	} else if idx := s.gameIndexByID(draft.ID); idx >= 0 {
 		// Preserve live playtime stats updated in background while modal was open.
-		s.edit.draft.PlayTimeSeconds = s.games[idx].PlayTimeSeconds
-		s.edit.draft.LastPlayedAt = s.games[idx].LastPlayedAt
-		s.games[idx] = s.edit.draft
+		draft.PlayTimeSeconds = nextGames[idx].PlayTimeSeconds
+		draft.LastPlayedAt = nextGames[idx].LastPlayedAt
+		nextGames[idx] = draft
 	}
-	config.SortGames(s.games, s.cfg.GameSort)
-	if !s.saveGames("保存游戏失败") {
+	config.SortGames(nextGames, s.cfg.GameSort)
+	if !s.saveGamesList(nextGames, "保存游戏失败") {
 		return
 	}
+	s.games = nextGames
+	s.selectedID = nextSelected
 	s.edit.open = false
 }
 
@@ -120,19 +125,21 @@ func (s *State) openSettings() {
 
 func (s *State) saveSettings() {
 	prevSort := s.cfg.EffectiveGameSort()
-	s.cfg = s.settings.draft
-	s.cfg.GameSort = s.cfg.EffectiveGameSort()
-	if !s.saveConfig("保存设置失败") {
+	nextCfg := s.settings.draft
+	nextCfg.GameSort = nextCfg.EffectiveGameSort()
+	nextCfg.ProtonSearchDirs = append([]string(nil), s.settings.draft.ProtonSearchDirs...)
+	if !s.saveConfigValue(nextCfg, "保存设置失败") {
 		return
 	}
+	s.cfg = nextCfg
 	if s.cfg.GameSort != prevSort {
 		config.SortGames(s.games, s.cfg.GameSort)
 		if len(s.games) > 0 {
 			s.saveGames("保存排序失败")
 		}
 	}
-	s.rescanProtons()
 	s.settings.open = false
+	s.rescanProtons()
 }
 
 func (s *State) reorderGame(from, to int) {
@@ -182,30 +189,27 @@ func (s *State) deleteSelectedGame() {
 	}
 }
 
-func (s *State) launchGame(gameID string, targetArgs ...string) {
-	s.prepareProtonAndLaunch(gameID, targetArgs...)
-}
-
 func (s *State) launchGameDirect(gameID string, targetArgs ...string) {
 	g := s.gameByID(gameID)
 	if g == nil {
 		return
 	}
-	if len(targetArgs) == 0 {
-		g.LastPlayedAt = time.Now()
-		if s.cfg.EffectiveGameSort() == config.SortLastPlayed {
-			config.SortGames(s.games, s.cfg.GameSort)
-			g = s.gameByID(gameID)
-		}
-		s.saveGames("更新游玩时间失败")
-	}
+	name := g.Name
 	if err := s.runner.Launch(*g, targetArgs...); err != nil {
 		applog.Errorf("runner", "launch %s failed: %v", g.ID, err)
 		s.notifyErr(fmt.Sprintf("启动失败: %v", err))
 		return
 	}
-	if len(targetArgs) > 0 {
-		s.notify(fmt.Sprintf("已启动 %s (%s)", g.Name, strings.Join(targetArgs, " ")))
+	if len(targetArgs) == 0 {
+		if g = s.gameByID(gameID); g != nil {
+			g.LastPlayedAt = time.Now()
+			if s.cfg.EffectiveGameSort() == config.SortLastPlayed {
+				config.SortGames(s.games, s.cfg.GameSort)
+			}
+			s.saveGames("更新游玩时间失败")
+		}
+	} else {
+		s.notify(fmt.Sprintf("已启动 %s (%s)", name, strings.Join(targetArgs, " ")))
 	}
 }
 

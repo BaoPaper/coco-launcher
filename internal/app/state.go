@@ -42,15 +42,22 @@ type auxModalState struct {
 	logScroll     ui.ScrollState
 }
 
+type protonChoice struct {
+	Label string
+	Path  string
+}
+
 // State holds the native UI application state.
 type State struct {
 	store *config.Store
 	cfg   config.AppConfig
 	games []config.Game
 
-	protons   []proton.Installation
-	runner    *runner.Runner
-	win       *mygo.Window
+	protons       []proton.Installation
+	protonIndex   proton.InstalledIndex
+	protonChoices []protonChoice
+	runner        *runner.Runner
+	win           *mygo.Window
 	appSVG    *ui.SVG
 	icons     appIcons
 	iconCache map[string]*ui.Bitmap
@@ -195,7 +202,11 @@ func (s *State) gameByQuery(query string) *config.Game {
 }
 
 func (s *State) saveGames(errPrefix string) bool {
-	if err := s.store.SaveGames(s.games); err != nil {
+	return s.saveGamesList(s.games, errPrefix)
+}
+
+func (s *State) saveGamesList(games []config.Game, errPrefix string) bool {
+	if err := s.store.SaveGames(games); err != nil {
 		applog.Errorf("store", "%s: %v", errPrefix, err)
 		s.notifyErr(fmt.Sprintf("%s: %v", errPrefix, err))
 		return false
@@ -204,7 +215,11 @@ func (s *State) saveGames(errPrefix string) bool {
 }
 
 func (s *State) saveConfig(errPrefix string) bool {
-	if err := s.store.SaveConfig(s.cfg); err != nil {
+	return s.saveConfigValue(s.cfg, errPrefix)
+}
+
+func (s *State) saveConfigValue(cfg config.AppConfig, errPrefix string) bool {
+	if err := s.store.SaveConfig(cfg); err != nil {
 		applog.Errorf("store", "%s: %v", errPrefix, err)
 		s.notifyErr(fmt.Sprintf("%s: %v", errPrefix, err))
 		return false
@@ -236,21 +251,30 @@ func (s *State) enqueueToast(toast ui.Toast) {
 	}
 }
 
+func (s *State) activeProtonSearchDirs() []string {
+	if s.settings.open {
+		return s.settings.draft.ProtonSearchDirs
+	}
+	return s.cfg.ProtonSearchDirs
+}
+
 func (s *State) rescanProtons() {
-	s.rescanProtonsWith(s.cfg.ProtonSearchDirs...)
-	if s.cfg.DefaultProtonPath == "" && len(s.protons) > 0 {
+	s.rescanProtonsWith(s.activeProtonSearchDirs()...)
+	if !s.settings.open && s.cfg.DefaultProtonPath == "" && len(s.protons) > 0 {
 		s.cfg.DefaultProtonPath = s.protons[0].Path
 	}
 }
 
 func (s *State) rescanProtonsWith(extraDirs ...string) {
 	s.protons = proton.Discover(extraDirs...)
+	s.protonIndex = proton.BuildInstalledIndex(s.protons)
+	s.protonChoices = buildProtonChoices(s.protons, s.managedProtonDir())
 }
 
 func (s *State) protonOptions() []string {
-	opts := make([]string, 0, len(s.protons))
-	for _, p := range s.protons {
-		opts = append(opts, p.Name)
+	opts := make([]string, 0, len(s.protonChoices))
+	for _, c := range s.protonChoices {
+		opts = append(opts, c.Label)
 	}
 	return opts
 }
@@ -261,19 +285,58 @@ func (s *State) protonLabelForPath(path string) string {
 		return "未选择"
 	}
 	clean := filepath.Clean(trimmed)
-	for _, p := range s.protons {
-		if filepath.Clean(p.Path) == clean {
-			return p.Name
+	for _, c := range s.protonChoices {
+		if filepath.Clean(c.Path) == clean {
+			return c.Label
 		}
 	}
 	return filepath.Base(clean)
 }
 
 func (s *State) protonPathForLabel(label string) (string, bool) {
-	for _, p := range s.protons {
-		if p.Name == label {
-			return p.Path, true
+	for _, c := range s.protonChoices {
+		if c.Label == label {
+			return c.Path, true
 		}
 	}
 	return "", false
+}
+
+func buildProtonChoices(protons []proton.Installation, managedDir string) []protonChoice {
+	nameCounts := make(map[string]int, len(protons))
+	for _, p := range protons {
+		nameCounts[p.Name]++
+	}
+
+	choices := make([]protonChoice, 0, len(protons))
+	labelCounts := make(map[string]int, len(protons))
+	for _, p := range protons {
+		label := p.Name
+		if nameCounts[p.Name] > 1 {
+			label = fmt.Sprintf("%s (%s)", p.Name, protonSourceTag(p.Path, managedDir))
+		}
+		choices = append(choices, protonChoice{Label: label, Path: p.Path})
+		labelCounts[label]++
+	}
+	for i := range choices {
+		if labelCounts[choices[i].Label] > 1 {
+			choices[i].Label = fmt.Sprintf("%s (%s)", protons[i].Name, filepath.Dir(protons[i].Path))
+		}
+	}
+	return choices
+}
+
+func protonSourceTag(path, managedDir string) string {
+	if proton.IsManagedPath(managedDir, path) {
+		return "Coco"
+	}
+	slash := filepath.ToSlash(path)
+	if strings.Contains(slash, "/Steam/") || strings.Contains(slash, "/.steam/") {
+		return "Steam"
+	}
+	parent := filepath.Base(filepath.Dir(path))
+	if parent == "" || parent == "." || parent == string(filepath.Separator) {
+		return filepath.Dir(path)
+	}
+	return parent
 }

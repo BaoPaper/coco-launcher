@@ -1,6 +1,9 @@
 package sandbox
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 type parsedLaunchOptions struct {
 	Envs        []envPair
@@ -8,10 +11,13 @@ type parsedLaunchOptions struct {
 	TrailingArg []string
 }
 
-func parseLaunchOptions(raw string) parsedLaunchOptions {
-	tokens := SplitArgs(raw)
+func parseLaunchOptions(raw string) (parsedLaunchOptions, error) {
+	tokens, err := SplitArgs(raw)
+	if err != nil {
+		return parsedLaunchOptions{}, err
+	}
 	if len(tokens) == 0 {
-		return parsedLaunchOptions{}
+		return parsedLaunchOptions{}, nil
 	}
 
 	cmdIdx := -1
@@ -48,7 +54,7 @@ func parseLaunchOptions(raw string) parsedLaunchOptions {
 		res.WrapperCmd = append(res.WrapperCmd, tok)
 	}
 	res.TrailingArg = append(res.TrailingArg, post...)
-	return res
+	return res, nil
 }
 
 func splitEnvAssign(tok string) (key, val string, ok bool) {
@@ -79,7 +85,11 @@ func FormatShellCommand(spec CommandSpec) string {
 	for _, a := range spec.Args {
 		parts = append(parts, ShellQuote(a))
 	}
-	return strings.Join(parts, " ")
+	cmd := strings.Join(parts, " ")
+	if wd := strings.TrimSpace(spec.WorkDir); wd != "" {
+		return "cd " + ShellQuote(wd) + " && " + cmd
+	}
+	return cmd
 }
 
 // ShellQuote quotes s for safe POSIX shell copy-paste if it contains special characters.
@@ -103,7 +113,7 @@ func ShellQuote(s string) string {
 }
 
 // SplitArgs parses a shell-style argument string supporting single/double quotes and backslash escapes.
-func SplitArgs(raw string) []string {
+func SplitArgs(raw string) ([]string, error) {
 	var args []string
 	var cur strings.Builder
 	inToken := false
@@ -161,8 +171,17 @@ func SplitArgs(raw string) []string {
 			inToken = true
 		}
 	}
+	if escaped {
+		return nil, fmt.Errorf("末尾存在未完成的转义字符 '\\'")
+	}
+	if inSingle {
+		return nil, fmt.Errorf("存在未闭合的单引号 '")
+	}
+	if inDouble {
+		return nil, fmt.Errorf("存在未闭合的双引号 \"")
+	}
 	if inToken {
 		args = append(args, cur.String())
 	}
-	return args
+	return args, nil
 }

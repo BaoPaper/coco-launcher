@@ -14,8 +14,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
+
+const downloadIdleTimeout = 45 * time.Second
 
 // EnsureLatest ensures the rolling Latest directory for kind is installed and up to date.
 // Returns (protonDir, updated, release, err).
@@ -76,7 +79,10 @@ func InstallRelease(
 	}
 	defer os.RemoveAll(tmpDir)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rel.DownloadURL, nil)
+	dlCtx, dlCancel := context.WithCancel(ctx)
+	defer dlCancel()
+
+	req, err := http.NewRequestWithContext(dlCtx, http.MethodGet, rel.DownloadURL, nil)
 	if err != nil {
 		return "", err
 	}
@@ -97,13 +103,19 @@ func InstallRelease(
 		total = rel.AssetSize
 	}
 
+	idle := newIdleTimeoutReader(resp.Body, downloadIdleTimeout, dlCancel)
+	defer idle.Stop()
+
 	reader := &progressReader{
-		r:        resp.Body,
+		r:        idle,
 		total:    total,
 		progress: progress,
 	}
 
-	if err := extractTarArchive(ctx, reader, rel.AssetName, tmpDir); err != nil {
+	if err := extractTarArchive(dlCtx, reader, rel.AssetName, tmpDir); err != nil {
+		if idle.TimedOut() && ctx.Err() == nil {
+			return "", fmt.Errorf("下载超时（超过 %s 无数据传输）", downloadIdleTimeout)
+		}
 		return "", err
 	}
 
@@ -114,14 +126,14 @@ func InstallRelease(
 	if err := Validate(extractedRoot); err != nil {
 		return "", fmt.Errorf("解压内容缺少 proton 可执行文件: %w", err)
 	}
+	if rewriteVDF {
+		if err := RewriteCompatibilityToolVDF(extractedRoot, destName); err != nil {
+			return "", fmt.Errorf("写入 compatibilitytool.vdf 失败: %w", err)
+		}
+	}
 
 	if err := replaceDirAtomic(extractedRoot, destPath); err != nil {
 		return "", err
-	}
-	if rewriteVDF {
-		if err := RewriteCompatibilityToolVDF(destPath, destName); err != nil {
-			return "", fmt.Errorf("写入 compatibilitytool.vdf 失败: %w", err)
-		}
 	}
 	return destPath, nil
 }
@@ -132,6 +144,44 @@ func RemoveManaged(managedDir, targetDir string) error {
 		return fmt.Errorf("只能删除位于 %s 内的 Proton 版本", managedDir)
 	}
 	return os.RemoveAll(filepath.Clean(targetDir))
+}
+
+type idleTimeoutReader struct {
+	r        io.Reader
+	timeout  time.Duration
+	timer    *time.Timer
+	timedOut atomic.Bool
+}
+
+func newIdleTimeoutReader(r io.Reader, timeout time.Duration, cancel context.CancelFunc) *idleTimeoutReader {
+	ir := &idleTimeoutReader{
+		r:       r,
+		timeout: timeout,
+	}
+	ir.timer = time.AfterFunc(timeout, func() {
+		ir.timedOut.Store(true)
+		cancel()
+	})
+	ir.timer.Stop()
+	return ir
+}
+
+func (ir *idleTimeoutReader) Read(buf []byte) (int, error) {
+	if len(buf) == 0 {
+		return 0, nil
+	}
+	ir.timer.Reset(ir.timeout)
+	n, err := ir.r.Read(buf)
+	ir.timer.Stop()
+	return n, err
+}
+
+func (ir *idleTimeoutReader) TimedOut() bool {
+	return ir.timedOut.Load()
+}
+
+func (ir *idleTimeoutReader) Stop() {
+	ir.timer.Stop()
 }
 
 type progressReader struct {
@@ -201,6 +251,12 @@ func extractTarArchive(ctx context.Context, r io.Reader, assetName, destDir stri
 	}
 
 	extractErr := extractTarStream(subCtx, tarStream, destDir)
+	if extractErr == nil {
+		// Drain trailing tar padding so xz exits cleanly without blocking on stdout and gzip validates its trailer.
+		if _, drainErr := io.Copy(io.Discard, tarStream); drainErr != nil {
+			extractErr = fmt.Errorf("读取压缩包尾部失败: %w", drainErr)
+		}
+	}
 	if extractErr != nil {
 		cancel()
 	}

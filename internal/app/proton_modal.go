@@ -94,13 +94,8 @@ func (s *State) protonManagerModalView(c *ui.Context) {
 						return
 					}
 
-					extraDirs := s.cfg.ProtonSearchDirs
-					if s.settings.open {
-						extraDirs = s.settings.draft.ProtonSearchDirs
-					}
-					searchDirs := proton.AllSearchDirs(extraDirs...)
 					for _, rel := range rels {
-						s.protonReleaseRowView(c, rel, searchDirs, managedDir)
+						s.protonReleaseRowView(c, rel, managedDir)
 					}
 				})
 			})
@@ -119,11 +114,7 @@ func (s *State) protonManagerModalView(c *ui.Context) {
 func (s *State) protonLatestCardView(c *ui.Context, spec proton.VariantSpec, managedDir string) {
 	t := c.Theme()
 	latestDir := filepath.Join(managedDir, spec.LatestDirName)
-	installed := proton.Validate(latestDir) == nil
-	installedVer := ""
-	if installed {
-		installedVer = proton.InstalledVersion(latestDir)
-	}
+	installedVer, installed := s.protonIndex.LookupPath(latestDir)
 	st := s.protonMgr.latest[spec.Kind]
 	task := s.protonMgr.tasks[latestTaskKey(spec.Kind)]
 
@@ -185,9 +176,9 @@ func (s *State) protonLatestCardView(c *ui.Context, spec proton.VariantSpec, man
 	})
 }
 
-func (s *State) protonReleaseRowView(c *ui.Context, rel proton.Release, searchDirs []string, managedDir string) {
+func (s *State) protonReleaseRowView(c *ui.Context, rel proton.Release, managedDir string) {
 	t := c.Theme()
-	installedPath := proton.FindInstalledPath(searchDirs, rel)
+	installedPath := s.protonIndex.FindReleasePath(rel)
 	installed := installedPath != ""
 	isManaged := installed && proton.IsManagedPath(managedDir, installedPath)
 	task := s.protonMgr.tasks[releaseTaskKey(rel)]

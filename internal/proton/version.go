@@ -2,12 +2,16 @@ package proton
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 )
+
+const maxVersionFileBytes = 4096
 
 // LatestStatus captures the local vs upstream state of a rolling Latest track.
 type LatestStatus struct {
@@ -23,7 +27,17 @@ type LatestStatus struct {
 
 // InstalledVersion reads the upstream version tag recorded in <protonDir>/version.
 func InstalledVersion(protonDir string) string {
-	data, err := os.ReadFile(filepath.Join(protonDir, "version"))
+	p := filepath.Join(protonDir, "version")
+	info, err := os.Stat(p)
+	if err != nil || !info.Mode().IsRegular() {
+		return ""
+	}
+	f, err := os.Open(p)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxVersionFileBytes))
 	if err != nil {
 		return ""
 	}
@@ -64,63 +78,116 @@ func RewriteCompatibilityToolVDF(protonDir, displayName string) error {
   }
 }
 `, displayName, displayName)
-	return os.WriteFile(filepath.Join(protonDir, "compatibilitytool.vdf"), []byte(content), 0o644)
+	vdfPath := filepath.Join(protonDir, "compatibilitytool.vdf")
+	if err := os.Remove(vdfPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return os.WriteFile(vdfPath, []byte(content), 0o644)
 }
 
-// FindInstalledPath locates an installed non-Latest directory matching rel across searchDirs.
-func FindInstalledPath(searchDirs []string, rel Release) string {
-	isLatestName := func(name string) bool {
-		for _, v := range Variants {
-			if strings.EqualFold(name, v.LatestDirName) {
-				return true
-			}
-		}
-		return false
-	}
+// IndexedInstallation caches a discovered Proton directory and its parsed version string.
+type IndexedInstallation struct {
+	Name       string
+	Path       string
+	CleanPath  string
+	Version    string
+	IsLatest   bool
+}
 
-	for _, dir := range searchDirs {
-		for _, candidate := range []string{rel.TagName, rel.DisplayName} {
-			if candidate == "" {
-				continue
-			}
-			p := filepath.Join(dir, candidate)
-			if Validate(p) == nil {
-				return p
-			}
+// InstalledIndex holds pre-scanned Proton installations for fast in-memory matching.
+type InstalledIndex struct {
+	entries []IndexedInstallation
+}
+
+// BuildInstalledIndex builds an in-memory lookup index from discovered installations,
+// reading each installation's version file once.
+func BuildInstalledIndex(installations []Installation) InstalledIndex {
+	entries := make([]IndexedInstallation, 0, len(installations))
+	for _, inst := range installations {
+		clean := filepath.Clean(inst.Path)
+		entries = append(entries, IndexedInstallation{
+			Name:      inst.Name,
+			Path:      inst.Path,
+			CleanPath: clean,
+			Version:   InstalledVersion(clean),
+			IsLatest:  isLatestDirName(inst.Name),
+		})
+	}
+	return InstalledIndex{entries: entries}
+}
+
+// LookupPath returns whether cleanPath is in the index along with its cached version string.
+func (idx InstalledIndex) LookupPath(dir string) (version string, ok bool) {
+	clean := filepath.Clean(dir)
+	for _, e := range idx.entries {
+		if e.CleanPath == clean {
+			return e.Version, true
+		}
+	}
+	return "", false
+}
+
+// FindReleasePath locates an installed non-Latest directory matching rel in the index.
+func (idx InstalledIndex) FindReleasePath(rel Release) string {
+	for _, e := range idx.entries {
+		if e.IsLatest {
+			continue
+		}
+		if (rel.TagName != "" && e.Name == rel.TagName) || (rel.DisplayName != "" && e.Name == rel.DisplayName) {
+			return e.Path
 		}
 	}
 
 	tagLower := strings.ToLower(rel.TagName)
 	dispLower := strings.ToLower(rel.DisplayName)
 	targetNorm := NormalizeVersion(rel.TagName)
-	for _, dir := range searchDirs {
-		entries, err := os.ReadDir(dir)
-		if err != nil {
+	for _, e := range idx.entries {
+		if e.IsLatest {
 			continue
 		}
-		for _, entry := range entries {
-			if !entry.IsDir() && entry.Type()&os.ModeSymlink == 0 {
-				continue
-			}
-			if isLatestName(entry.Name()) {
-				continue
-			}
-			full := filepath.Join(dir, entry.Name())
-			nameLower := strings.ToLower(entry.Name())
-			if matchVersionBoundary(nameLower, tagLower) || matchVersionBoundary(nameLower, dispLower) {
-				if Validate(full) == nil {
-					return full
-				}
-				continue
-			}
-			if targetNorm != "" && Validate(full) == nil {
-				if iv := InstalledVersion(full); matchesVariantVersion(rel.Kind, iv) && NormalizeVersion(iv) == targetNorm {
-					return full
-				}
-			}
+		nameLower := strings.ToLower(e.Name)
+		if matchVersionBoundary(nameLower, tagLower) || matchVersionBoundary(nameLower, dispLower) {
+			return e.Path
+		}
+		if targetNorm != "" && matchesVariantVersion(rel.Kind, e.Version) && NormalizeVersion(e.Version) == targetNorm {
+			return e.Path
 		}
 	}
 	return ""
+}
+
+// HasOutdatedVariant reports whether an older build of kind is installed without latest itself present.
+func (idx InstalledIndex) HasOutdatedVariant(kind VariantKind, latest Release) bool {
+	if latest.TagName == "" {
+		return false
+	}
+	if idx.FindReleasePath(latest) != "" {
+		return false
+	}
+	spec, ok := SpecForKind(kind)
+	if !ok {
+		return false
+	}
+	targetNorm := NormalizeVersion(latest.TagName)
+	hasVariant := false
+	for _, e := range idx.entries {
+		if targetNorm != "" && NormalizeVersion(e.Version) == targetNorm {
+			return false
+		}
+		if spec.NameToken != "" && strings.Contains(strings.ToLower(e.Name), spec.NameToken) {
+			hasVariant = true
+		}
+	}
+	return hasVariant
+}
+
+func isLatestDirName(name string) bool {
+	for _, v := range Variants {
+		if strings.EqualFold(name, v.LatestDirName) {
+			return true
+		}
+	}
+	return false
 }
 
 func matchesVariantVersion(kind VariantKind, ver string) bool {
@@ -168,31 +235,6 @@ func IsVersionInstalled(protonDir, tagName string) bool {
 		return false
 	}
 	return VersionMatches(InstalledVersion(protonDir), tagName)
-}
-
-// HasOutdatedVariant reports whether an older build of kind is installed without latest itself present.
-func HasOutdatedVariant(installed []Installation, searchDirs []string, kind VariantKind, latest Release) bool {
-	if latest.TagName == "" {
-		return false
-	}
-	if FindInstalledPath(searchDirs, latest) != "" {
-		return false
-	}
-	spec, ok := SpecForKind(kind)
-	if !ok {
-		return false
-	}
-	targetNorm := NormalizeVersion(latest.TagName)
-	hasVariant := false
-	for _, p := range installed {
-		if targetNorm != "" && NormalizeVersion(InstalledVersion(p.Path)) == targetNorm {
-			return false
-		}
-		if spec.NameToken != "" && strings.Contains(strings.ToLower(p.Name), spec.NameToken) {
-			hasVariant = true
-		}
-	}
-	return hasVariant
 }
 
 // CheckLatestUpdate compares the local rolling Latest directory against upstream.
