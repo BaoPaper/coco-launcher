@@ -66,6 +66,7 @@
 
       packages = forAllSystems ({ pkgs, runtimeLibs, gsettingsDataDirs }:
         let
+          version = "0.1.0";
           desktopItem = pkgs.makeDesktopItem {
             name = "coco-launcher";
             desktopName = "Coco";
@@ -79,9 +80,10 @@
         {
           default = pkgs.buildGoModule {
             pname = "coco-launcher";
-            version = "0.1.0";
+            inherit version;
             src = ./.;
             subPackages = [ "cmd/coco-launcher" ];
+            ldflags = [ "-s" "-w" "-X coco-launcher/internal/app.Version=${version}" ];
             env.CGO_ENABLED = "0";
             vendorHash = "sha256-97uPfYFn23ckG/IjqqdV5K2jcV4I6Zl01hgsYOxM9r8=";
 

@@ -6,8 +6,14 @@ import (
 
 	"github.com/egoist/mygo/ui"
 
+	"coco-launcher/internal/applog"
 	"coco-launcher/internal/config"
 )
+
+// Version is the application version shown in settings; overridden via -ldflags during release builds.
+var Version = "0.1.0"
+
+const repoURL = "https://github.com/BaoPaper/coco-launcher"
 
 func (s *State) settingsModalView(c *ui.Context) {
 	t := c.Theme()
@@ -129,7 +135,18 @@ func (s *State) settingsModalView(c *ui.Context) {
 
 			ui.Divider(c)
 
-			ui.Row(c).FillWidth().Gap(8).Justify(ui.End).Children(func() {
+			ui.Row(c).FillWidth().Gap(8).AlignItems(ui.Center).Children(func() {
+				ver := "v" + strings.TrimPrefix(Version, "v")
+				versionLink := ui.Link(c, ver, "").FontSize(12).Tooltip(repoURL)
+				if versionLink.Clicked() {
+					c.OpenURLThen(repoURL, func(err error) {
+						if err != nil {
+							applog.Errorf("app", "open repository url %s failed: %v", repoURL, err)
+							s.notifyErr(fmt.Sprintf("打开浏览器失败: %v", err))
+						}
+					})
+				}
+				ui.Spacer(c)
 				if ui.Button(c, "取消").Clicked() {
 					s.settings.open = false
 					s.rescanProtons()
