@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Coco
+Comment=Lightweight umu-launcher game launcher with bubblewrap sandboxing
+Exec=coco-launcher
+Icon=coco-launcher
+Terminal=false
+Categories=Game;
+StartupWMClass=coco-launcher
+StartupNotify=true

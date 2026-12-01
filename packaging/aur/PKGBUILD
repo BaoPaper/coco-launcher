@@ -1,0 +1,57 @@
+# Maintainer: BaoPaper <baopaper@163.com>
+
+pkgname=coco-launcher
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Lightweight umu-launcher game launcher with bubblewrap sandboxing'
+arch=('x86_64')
+url='https://github.com/BaoPaper/coco-launcher'
+license=('MIT')
+depends=(
+  'bubblewrap'
+  'glibc'
+  'gtk3'
+  'hicolor-icon-theme'
+  'libglvnd'
+  'umu-launcher'
+  'xz'
+)
+makedepends=('go')
+optdepends=(
+  'mangohud: in-game performance overlay support'
+)
+options=('!debug')
+source=("${pkgname}-${pkgver}.tar.gz::${url}/archive/refs/tags/v${pkgver}.tar.gz")
+# TODO: 推送 v${pkgver} 到 GitHub 后，在 Arch 环境运行 `updpkgsums` 生成真实校验和（AUR 正式包不允许 SKIP）
+sha256sums=('SKIP')
+
+prepare() {
+  cd "${pkgname}-${pkgver}"
+  export GOPATH="${srcdir}/gopath"
+  go mod download -modcacherw
+}
+
+build() {
+  cd "${pkgname}-${pkgver}"
+  export GOPATH="${srcdir}/gopath"
+  export CGO_CPPFLAGS="${CPPFLAGS}"
+  export CGO_CFLAGS="${CFLAGS}"
+  export CGO_CXXFLAGS="${CXXFLAGS}"
+  export CGO_LDFLAGS="${LDFLAGS}"
+  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+
+  mkdir -p build
+  go build \
+    -ldflags="-linkmode=external -extldflags '${LDFLAGS}' -X coco-launcher/internal/app.Version=${pkgver}" \
+    -o build/coco-launcher \
+    ./cmd/coco-launcher
+}
+
+package() {
+  cd "${pkgname}-${pkgver}"
+  install -Dm755 build/coco-launcher "${pkgdir}/usr/bin/coco-launcher"
+  install -Dm644 assets/coco-launcher.desktop "${pkgdir}/usr/share/applications/coco-launcher.desktop"
+  install -Dm644 assets/coco-launcher.png "${pkgdir}/usr/share/icons/hicolor/256x256/apps/coco-launcher.png"
+  install -Dm644 assets/coco-launcher.svg "${pkgdir}/usr/share/icons/hicolor/scalable/apps/coco-launcher.svg"
+  install -Dm644 LICENSE.txt "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"
+}
