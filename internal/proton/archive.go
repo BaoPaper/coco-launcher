@@ -115,6 +115,9 @@ func InstallRelease(
 
 	resp, err := downloadClient.Do(req)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
 		return "", err
 	}
 	defer resp.Body.Close()
@@ -138,7 +141,10 @@ func InstallRelease(
 	}
 
 	if err := extractTarArchive(dlCtx, reader, rel.AssetName, tmpDir); err != nil {
-		if idle.TimedOut() && ctx.Err() == nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return "", ctxErr
+		}
+		if idle.TimedOut() {
 			return "", fmt.Errorf("下载超时（超过 %s 无数据传输）", downloadIdleTimeout)
 		}
 		return "", err
@@ -260,6 +266,9 @@ func extractTarArchive(ctx context.Context, r io.Reader, assetName, destDir stri
 	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
 		gz, err := gzip.NewReader(r)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return ctxErr
+			}
 			return fmt.Errorf("解压 gzip 失败: %w", err)
 		}
 		tarStream = gz
@@ -301,13 +310,17 @@ func extractTarArchive(ctx context.Context, r io.Reader, assetName, destDir stri
 	if extractErr != nil {
 		cancel()
 	}
+	var cleanupErr error
 	if cleanup != nil {
-		cleanupErr := cleanup()
-		if extractErr == nil && cleanupErr != nil {
-			return cleanupErr
-		}
+		cleanupErr = cleanup()
 	}
-	return extractErr
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	if extractErr != nil {
+		return extractErr
+	}
+	return cleanupErr
 }
 
 func extractTarStream(ctx context.Context, r io.Reader, destDir string) error {

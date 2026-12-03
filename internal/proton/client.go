@@ -219,6 +219,9 @@ func FetchLatestRelease(ctx context.Context, kind VariantKind) (Release, error) 
 
 	resp, err := apiClient.Do(req)
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Release{}, ctxErr
+		}
 		return Release{}, err
 	}
 	defer resp.Body.Close()
@@ -229,6 +232,9 @@ func FetchLatestRelease(ctx context.Context, kind VariantKind) (Release, error) 
 
 	var raw apiRelease
 	if err := json.NewDecoder(resp.Body).Decode(&raw); err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return Release{}, ctxErr
+		}
 		return Release{}, fmt.Errorf("解析版本信息失败: %w", err)
 	}
 	asset, ok := selectAsset(raw.Assets, spec.ArchiveExts)
@@ -270,6 +276,9 @@ func FetchReleases(ctx context.Context, kind VariantKind) ([]Release, error) {
 
 		resp, err := apiClient.Do(req)
 		if err != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, err
 		}
 
@@ -284,6 +293,9 @@ func FetchReleases(ctx context.Context, kind VariantKind) ([]Release, error) {
 		linkHeader := resp.Header.Get("Link")
 		resp.Body.Close()
 		if decErr != nil {
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
 			return nil, fmt.Errorf("解析发布列表失败: %w", decErr)
 		}
 
