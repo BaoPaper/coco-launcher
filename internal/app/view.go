@@ -100,6 +100,7 @@ func (s *State) sidebarView(c *ui.Context) {
 				s.listState.Reorder = nil
 			}
 
+			var doubleClickLaunchID string
 			ui.List(c, &s.listState, len(visible), func(i int) {
 				g := visible[i]
 				selected := g.ID == s.selectedID
@@ -135,11 +136,22 @@ func (s *State) sidebarView(c *ui.Context) {
 						}
 					}
 				})
-				if row.Clicked() && s.selectedID != g.ID {
+				if row.DoubleClicked() {
+					if s.selectedID != g.ID {
+						s.selectedID = g.ID
+						s.detailScroll = ui.ScrollState{}
+					}
+					if !running && !s.isPreparingLaunch(g.ID) {
+						doubleClickLaunchID = g.ID
+					}
+				} else if row.Clicked() && s.selectedID != g.ID {
 					s.selectedID = g.ID
 					s.detailScroll = ui.ScrollState{}
 				}
 			}).Grow(1).Padding(8).Gap(4)
+			if doubleClickLaunchID != "" {
+				s.launchGame(doubleClickLaunchID)
+			}
 		}
 
 		ui.Divider(c)
