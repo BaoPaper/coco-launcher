@@ -87,7 +87,7 @@
             ldflags = [ "-s" "-w" "-r=${runtimePath}" "-X coco-launcher/internal/app.Version=${version}" ];
             dontPatchELF = true;
             env.CGO_ENABLED = "0";
-            vendorHash = "sha256-97uPfYFn23ckG/IjqqdV5K2jcV4I6Zl01hgsYOxM9r8=";
+            vendorHash = "sha256-tI0b0k9ZFe0XkXTCQb/D2OfnCDekhcdroDTRGFahrjE=";
 
             nativeBuildInputs = [ pkgs.makeWrapper ];
 
