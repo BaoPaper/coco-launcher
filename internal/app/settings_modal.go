@@ -11,7 +11,7 @@ import (
 )
 
 // Version is the application version shown in settings; overridden via -ldflags during release builds.
-var Version = "0.1.0"
+var Version = "0.1.1"
 
 const repoURL = "https://github.com/BaoPaper/coco-launcher"
 

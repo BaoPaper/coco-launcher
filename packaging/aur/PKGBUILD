@@ -1,7 +1,7 @@
 # Maintainer: BaoPaper <baopaper@163.com>
 
 pkgname=coco-launcher
-pkgver=0.1.0
+pkgver=0.1.1
 pkgrel=1
 pkgdesc='Lightweight umu-launcher game launcher with bubblewrap sandboxing'
 arch=('x86_64')

@@ -67,7 +67,7 @@
 
       packages = forAllSystems ({ pkgs, runtimePath, gsettingsDataDirs }:
         let
-          version = "0.1.0";
+          version = "0.1.1";
           desktopItem = pkgs.makeDesktopItem {
             name = "coco-launcher";
             desktopName = "Coco";
